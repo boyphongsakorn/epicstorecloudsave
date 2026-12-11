@@ -675,6 +675,18 @@ a {
   line-height: 1.35;
 }
 
+.side-hint {
+  margin: 10px 0 0;
+  color: var(--muted-2);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.side-hint strong {
+  color: var(--muted);
+  font-weight: 600;
+}
+
 .side-note {
   margin: auto 0 0;
   padding-top: 16px;
@@ -942,6 +954,33 @@ a {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.row-steam {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid rgba(102, 192, 244, 0.42);
+  border-radius: 4px;
+  background: rgba(27, 40, 56, 0.9);
+  color: #8fcfee;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+
+.row-steam img {
+  width: 10px;
+  height: 10px;
+}
+
+.row-steam:hover {
+  border-color: #66c0f4;
+  color: #fff;
 }
 
 .price .original {

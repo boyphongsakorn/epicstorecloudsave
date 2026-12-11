@@ -4,6 +4,7 @@ const CLOUD_TAG_ID = '21894';
 // keeps working behind a reverse proxy at a subpath (e.g. /proxy/3000/).
 const APP_BASE = new URL('./', import.meta.url);
 const apiUrl = (path) => new URL(path, APP_BASE);
+const steamLogoUrl = new URL('steam.svg', APP_BASE).href;
 
 const ICONS = {
   cloud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="m9.5 14 2 2 3.5-4"/></svg>`,
@@ -138,6 +139,113 @@ function humanizeOfferType(type) {
     .join(' ');
 }
 
+/* ==========================================================================
+   Steam alternatives (rows without Epic cloud saves)
+   ========================================================================== */
+
+const steamInfoCache = new Map();
+const rowGames = new WeakMap();
+const rowSteamQueue = [];
+const ROW_STEAM_CONCURRENCY = 2;
+let rowSteamActive = 0;
+
+function getSteamInfo(game) {
+  const key = `${state.country}:${game.title.trim().toLowerCase()}`;
+  const cached = steamInfoCache.get(key);
+  if (cached) return cached;
+
+  const promise = (async () => {
+    try {
+      const params = new URLSearchParams({ title: game.title, country: state.country });
+      const response = await fetch(apiUrl(`api/steam?${params}`));
+      if (!response.ok) return null;
+      const data = await response.json().catch(() => ({}));
+      return data.steam || null;
+    } catch {
+      return null;
+    }
+  })();
+
+  steamInfoCache.set(key, promise);
+  if (steamInfoCache.size > 120) {
+    const oldest = steamInfoCache.keys().next().value;
+    if (oldest) steamInfoCache.delete(oldest);
+  }
+  return promise;
+}
+
+function addRowSteamButton(row, game, steam) {
+  const side = row.querySelector('.row-side');
+  if (!side || side.querySelector('.row-steam')) return;
+
+  const link = make('a', 'row-steam');
+  link.href = steam.url || `https://store.steampowered.com/app/${steam.appId}/`;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.title = 'Steam Cloud supported — Steam better as this, buy on Steam';
+  link.setAttribute(
+    'aria-label',
+    `Steam Cloud supported for ${game.title}. Steam better as this, buy on Steam.`,
+  );
+
+  const logo = make('img');
+  logo.src = steamLogoUrl;
+  logo.alt = '';
+  logo.width = 10;
+  logo.height = 10;
+
+  link.append(logo, make('span', '', 'Steam'));
+  link.addEventListener('click', (event) => event.stopPropagation());
+  side.append(link);
+}
+
+async function pumpRowSteam() {
+  if (rowSteamActive >= ROW_STEAM_CONCURRENCY) return;
+  const job = rowSteamQueue.shift();
+  if (!job) return;
+
+  rowSteamActive += 1;
+  try {
+    const steam = await getSteamInfo(job.game);
+    if (
+      job.row.isConnected &&
+      job.game.cloudSave !== true &&
+      steam?.found &&
+      steam.cloudSave === true
+    ) {
+      addRowSteamButton(job.row, job.game, steam);
+    }
+  } finally {
+    rowSteamActive -= 1;
+    pumpRowSteam();
+  }
+}
+
+function queueRowSteam(row, game) {
+  rowSteamQueue.push({ row, game });
+  pumpRowSteam();
+}
+
+const steamObserver =
+  typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            steamObserver.unobserve(entry.target);
+            const game = rowGames.get(entry.target);
+            if (game) queueRowSteam(entry.target, game);
+          }
+        },
+        { root: els.resultsScroll, rootMargin: '140px 0px' },
+      )
+    : null;
+
+function resetRowSteamQueue() {
+  steamObserver?.disconnect();
+  rowSteamQueue.length = 0;
+}
+
 function createRow(game, index = 0) {
   const row = make('article', 'game-row');
   row.tabIndex = 0;
@@ -188,11 +296,18 @@ function createRow(game, index = 0) {
   row.append(media, main, side, arrow);
   row.addEventListener('click', () => openGame(game));
   row.addEventListener('keydown', (event) => {
+    if (event.target.closest('a, button')) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       openGame(game);
     }
   });
+
+  if (game.cloudSave !== true) {
+    rowGames.set(row, game);
+    if (steamObserver) steamObserver.observe(row);
+    else queueRowSteam(row, game);
+  }
 
   return row;
 }
@@ -506,6 +621,7 @@ async function loadCatalog({ query = state.query, page = 1, append = false, brow
     state.hasMore = false;
     state.correctedFrom = '';
     state.correctedQuery = '';
+    resetRowSteamQueue();
     els.loadMoreWrap.hidden = true;
     els.resultsScroll.scrollTop = 0;
     els.meta.textContent = '';
@@ -717,51 +833,41 @@ function renderDialog(game) {
   loadSteamOffer(game, steamSlot);
 }
 
+let steamRequestToken = 0;
+
 async function loadSteamOffer(game, slot) {
-  steamController?.abort();
-  const controller = new AbortController();
-  steamController = controller;
-
-  try {
-    const params = new URLSearchParams({ title: game.title, country: state.country });
-    const response = await fetch(apiUrl(`api/steam?${params}`), { signal: controller.signal });
-    if (!response.ok) return;
-
-    const data = await response.json().catch(() => ({}));
-    const steam = data.steam;
-    if (
-      controller.signal.aborted ||
-      !slot.isConnected ||
-      !steam?.found ||
-      steam.cloudSave !== true
-    ) {
-      return;
-    }
-
-    const link = make('a', 'steam-link');
-    link.href = steam.url || `https://store.steampowered.com/app/${steam.appId}/`;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-
-    const logo = make('img');
-    logo.src = new URL('steam.svg', APP_BASE).href;
-    logo.alt = '';
-    logo.width = 22;
-    logo.height = 22;
-
-    const copy = make('span', 'steam-copy');
-    copy.append(make('strong', '', 'Steam better as this, buy on Steam'));
-    copy.append(make('small', '', 'Steam Cloud saves supported'));
-
-    const external = make('span', 'steam-external');
-    external.innerHTML = ICONS.external;
-
-    link.append(logo, copy, external);
-    slot.replaceChildren(link);
-    slot.hidden = false;
-  } catch (error) {
-    if (error.name !== 'AbortError') slot.hidden = true;
+  const token = ++steamRequestToken;
+  const steam = await getSteamInfo(game);
+  if (
+    token !== steamRequestToken ||
+    !slot.isConnected ||
+    !steam?.found ||
+    steam.cloudSave !== true
+  ) {
+    return;
   }
+
+  const link = make('a', 'steam-link');
+  link.href = steam.url || `https://store.steampowered.com/app/${steam.appId}/`;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+
+  const logo = make('img');
+  logo.src = steamLogoUrl;
+  logo.alt = '';
+  logo.width = 22;
+  logo.height = 22;
+
+  const copy = make('span', 'steam-copy');
+  copy.append(make('strong', '', 'Steam better as this, buy on Steam'));
+  copy.append(make('small', '', 'Steam Cloud saves supported'));
+
+  const external = make('span', 'steam-external');
+  external.innerHTML = ICONS.external;
+
+  link.append(logo, copy, external);
+  slot.replaceChildren(link);
+  slot.hidden = false;
 }
 
 function renderDialogError(message, game) {
@@ -778,11 +884,9 @@ function renderDialogError(message, game) {
 }
 
 let dialogController = null;
-let steamController = null;
 
 async function openGame(game) {
-  steamController?.abort();
-  steamController = null;
+  steamRequestToken += 1;
   els.dialogBody.replaceChildren();
   const loading = make('div', 'dialog-loading');
   loading.innerHTML = '<div class="spinner"></div><p>Checking Epic’s catalog…</p>';
@@ -940,8 +1044,7 @@ els.dialog.addEventListener('close', () => {
   document.body.classList.remove('dialog-open');
   dialogController?.abort();
   dialogController = null;
-  steamController?.abort();
-  steamController = null;
+  steamRequestToken += 1;
 });
 
 document.addEventListener('pointerdown', (event) => {
