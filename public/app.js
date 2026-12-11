@@ -529,8 +529,22 @@ function renderSuggestions(items) {
     const studio = game.developer || game.publisher;
     if (studio) main.append(make('small', '', studio));
 
-    const badge = createCloudBadge(game.cloudSave);
-    badge.classList.add('suggest-badge');
+    let badge;
+    if (game.cloudSaveOnSteam) {
+      badge = make('span', 'cloud-badge yes suggest-badge steam-suggest');
+      const logo = make('img');
+      logo.src = steamLogoUrl;
+      logo.alt = '';
+      badge.append(
+        logo,
+        make('span', 'badge-long', 'Cloud saves on Steam'),
+        make('span', 'badge-short', 'Steam Cloud'),
+      );
+      badge.title = 'Cloud saves on Steam';
+    } else {
+      badge = createCloudBadge(game.cloudSave);
+      badge.classList.add('suggest-badge');
+    }
 
     option.append(thumb, main, badge);
     option.addEventListener('mousedown', (event) => event.preventDefault());
@@ -560,7 +574,7 @@ async function fetchSuggestions(query, { focusFirst = false } = {}) {
     return;
   }
 
-  const cacheKey = `${state.country}:${q.toLowerCase()}`;
+  const cacheKey = `${state.country}:${state.cloudOnly ? 'cloud' : 'all'}:${q.toLowerCase()}`;
   if (suggestCache.has(cacheKey)) {
     renderSuggestions(suggestCache.get(cacheKey));
     if (focusFirst && suggestItems.length) setActiveSuggestion(0);
@@ -572,7 +586,11 @@ async function fetchSuggestions(query, { focusFirst = false } = {}) {
   suggestController = controller;
 
   try {
-    const params = new URLSearchParams({ q, country: state.country });
+    const params = new URLSearchParams({
+      q,
+      country: state.country,
+      cloudOnly: state.cloudOnly ? '1' : '0',
+    });
     const response = await fetch(apiUrl(`api/suggest?${params}`), { signal: controller.signal });
     if (!response.ok) return;
     const data = await response.json().catch(() => ({}));

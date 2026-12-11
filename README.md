@@ -34,7 +34,8 @@ inside its own panel, and the page itself never scrolls.
   **Cloud saves / No cloud saves / Unknown** badge.
 - Cloud-saves-only filter and region selector for pricing.
 - Typo-tolerant suggestions while typing, plus automatic correction when a query returns nothing
-  (with a “showing fuzzy matches” note).
+  (with a “showing fuzzy matches” note). With **Cloud only** active, suggestions are filtered to
+  games with Epic cloud saves or Steam Cloud saves, and Steam-only matches are labelled green.
 - A detail dialog with description, features, release date, and a link to the Epic Store page.
 - When a game has no Epic cloud save but supports **Steam Cloud**, its result row shows a green
   **“Cloud saves on Steam”** indicator linking to Steam (replacing the “No cloud saves” badge).
@@ -97,7 +98,7 @@ Anonymous EGData search is limited (roughly 28 requests/minute). The server cach
 | --- | --- |
 | `GET /api/search?q=hades&page=1&country=US&cloudOnly=1` | Search base games, optionally cloud-save only. |
 | `GET /api/search?browse=1&cloudOnly=1&page=1` | Recently updated catalog with no query (initial view). |
-| `GET /api/suggest?q=hadse&country=US` | Typo-tolerant game suggestions for the search dropdown. |
+| `GET /api/suggest?q=hadse&country=US&cloudOnly=1` | Typo-tolerant suggestions; with `cloudOnly`, keeps Epic or Steam Cloud games. |
 | `GET /api/steam?title=Hades&country=US` | Steam match plus Steam Cloud status for the detail button. |
 | `GET /api/games/:id` | Full details plus tags and Epic features for one offer. |
 | `GET /api/health` | Health check and the cloud-save tag id. |

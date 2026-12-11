@@ -55,6 +55,29 @@ function parseBoolean(value) {
   return ['1', 'true', 'yes', 'on'].includes(String(value ?? '').toLowerCase());
 }
 
+/**
+ * Keep suggestions that have cloud saves on Epic, or on Steam when Epic lacks
+ * them. Used by autocomplete while the Cloud only filter is active.
+ */
+export async function keepCloudSuggestions(suggestions, steam, country) {
+  const checked = await Promise.all(
+    suggestions.map(async (game) => {
+      if (game.cloudSave === true) return game;
+      try {
+        const info = await steam.lookupGame({ title: game.title, country });
+        if (info.found && info.cloudSave === true) {
+          return { ...game, cloudSaveOnSteam: true, steamUrl: info.url };
+        }
+      } catch {
+        // Drop the suggestion when Steam cannot confirm a cloud save.
+      }
+      return null;
+    }),
+  );
+
+  return checked.filter(Boolean);
+}
+
 function allowGet(req, res) {
   if (req.method === 'GET' || req.method === 'HEAD') return true;
   sendJson(
@@ -120,11 +143,18 @@ export function createApiRouter({ epic = createEpicClient(), steam = createSteam
   async function suggest(req, res) {
     if (!allowGet(req, res)) return;
     try {
-      const { query, country, locale } = searchParamsFrom(req);
+      const { query, country, locale, cloudOnly } = searchParamsFrom(req);
       const result = await epic.autocompleteGames({ query, country, locale, limit: 6 });
-      sendJson(res, 200, result, {
-        'cache-control': 'public, max-age=0, s-maxage=300, stale-while-revalidate=600',
-      });
+      const suggestions = cloudOnly
+        ? await keepCloudSuggestions(result.suggestions, steam, country)
+        : result.suggestions;
+
+      sendJson(
+        res,
+        200,
+        { ...result, suggestions },
+        { 'cache-control': 'public, max-age=0, s-maxage=300, stale-while-revalidate=600' },
+      );
     } catch (error) {
       sendError(res, error);
     }

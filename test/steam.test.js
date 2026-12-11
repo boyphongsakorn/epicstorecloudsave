@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { keepCloudSuggestions } from '../src/api.js';
 import { chooseSteamApp, createSteamClient } from '../src/steam.js';
 
 function jsonResponse(body, status = 200) {
@@ -58,6 +59,37 @@ test('chooseSteamApp ignores soundtracks and unrelated apps', () => {
 
   assert.equal(app.id, 2);
   assert.equal(chooseSteamApp([{ id: 3, name: 'Supraland', type: 'app' }], 'Zelda'), null);
+});
+
+test('keepCloudSuggestions keeps Epic cloud and Steam-only cloud games', async () => {
+  const lookedUp = [];
+  const steam = {
+    async lookupGame({ title }) {
+      lookedUp.push(title);
+      return {
+        found: true,
+        appId: '1',
+        name: title,
+        cloudSave: title === 'Steam Only',
+        url: 'https://store.steampowered.com/app/1/',
+      };
+    },
+  };
+
+  const suggestions = [
+    { id: '1', title: 'Epic Cloud', cloudSave: true },
+    { id: '2', title: 'Steam Only', cloudSave: false },
+    { id: '3', title: 'No Cloud', cloudSave: false },
+  ];
+
+  const kept = await keepCloudSuggestions(suggestions, steam, 'US');
+
+  assert.equal(kept.length, 2);
+  assert.equal(kept[0].title, 'Epic Cloud');
+  assert.equal(kept[1].title, 'Steam Only');
+  assert.equal(kept[1].cloudSaveOnSteam, true);
+  assert.equal(lookedUp.includes('Epic Cloud'), false);
+  assert.equal(lookedUp.length, 2);
 });
 
 test('lookupGame checks the Steam Cloud category', async () => {
