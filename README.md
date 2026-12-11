@@ -33,8 +33,14 @@ inside its own panel, and the page itself never scrolls.
 - Dense result rows with cover, title, studio, tags, price, and a clear
   **Cloud saves / No cloud saves / Unknown** badge.
 - Cloud-saves-only filter and region selector for pricing.
+- Typo-tolerant suggestions while typing, plus automatic correction when a query returns nothing
+  (with a “showing fuzzy matches” note).
 - A detail dialog with description, features, release date, and a link to the Epic Store page.
+- When the same game is on Steam and supports **Steam Cloud**, the detail dialog also shows a
+  Steam purchase button: “Steam better as this, buy on Steam”.
 - `/` focuses search; clearing it returns to the browse view.
+- Cover art is resized on Epic’s CDN and cached through `https://img.gs/fhcphvsghs/quality=low/`
+  (`160×200` list thumbnails, `600×750` dialog art).
 
 ## How cloud save support is detected
 
@@ -47,7 +53,7 @@ A missing tag means the feature is **not advertised on the store page**. A game 
 The project is Vercel-ready with no build step:
 
 - `public/**` is served as static output.
-- `api/search.js`, `api/health.js`, and `api/games/[id].js` become Vercel Functions.
+- `api/search.js`, `api/suggest.js`, `api/steam.js`, `api/health.js`, and `api/games/[id].js` become Vercel Functions.
 - `src/api.js` is the shared router, so local and Vercel behavior stay identical.
 - The local server is named `dev-server.js` on purpose; Vercel auto-detects a root `server.js` as a Node backend and would conflict with the `api/` + `public/` setup.
 
@@ -75,8 +81,11 @@ The official `store.epicgames.com/graphql` endpoint is protected by Cloudflare c
 
 - `GET /search/v2/search?title=…&offerType=BASE_GAME&country=…`
 - `GET /search/v2/search?tags=21894&sortBy=lastModifiedDate&sortDir=desc` for the browse view
+- `GET /autocomplete?query=…` for typo-tolerant suggestions and zero-result corrections
 - `GET /offers/:id`
 - `GET /offers/:id/features`
+- Steam `GET /api/storesearch/?term=…` + `GET /api/appdetails/?appids=…&filters=categories`
+  for Steam Cloud detection (category id `23`)
 
 Anonymous EGData search is limited (roughly 28 requests/minute). The server caches responses for 5 minutes and surfaces `429` responses with a `Retry-After` hint.
 
@@ -86,6 +95,8 @@ Anonymous EGData search is limited (roughly 28 requests/minute). The server cach
 | --- | --- |
 | `GET /api/search?q=hades&page=1&country=US&cloudOnly=1` | Search base games, optionally cloud-save only. |
 | `GET /api/search?browse=1&cloudOnly=1&page=1` | Recently updated catalog with no query (initial view). |
+| `GET /api/suggest?q=hadse&country=US` | Typo-tolerant game suggestions for the search dropdown. |
+| `GET /api/steam?title=Hades&country=US` | Steam match plus Steam Cloud status for the detail button. |
 | `GET /api/games/:id` | Full details plus tags and Epic features for one offer. |
 | `GET /api/health` | Health check and the cloud-save tag id. |
 
@@ -113,7 +124,8 @@ node --test --test-name-pattern="cloud save" test/epic.test.js
 dev-server.js      local HTTP server, static files, and /api routes
 src/api.js         shared API router (also used by Vercel Functions)
 src/epic.js        EGData client, normalization, cloud-save detection, cache
-api/               Vercel Functions: /api/search, /api/games/:id, /api/health
+src/steam.js       Steam Store match, Steam Cloud category check, cache
+api/               Vercel Functions: /api/search, /api/suggest, /api/steam, /api/games/:id, /api/health
 public/index.html  UI shell
 public/app.js      browse/search, filters, row rendering, detail dialog
 public/styles.css  one-screen console layout and theme

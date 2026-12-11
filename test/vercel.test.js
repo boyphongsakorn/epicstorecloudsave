@@ -26,6 +26,7 @@ function jsonResponse(body, status = 200) {
     status,
     headers: new Headers(),
     text: async () => JSON.stringify(body),
+    json: async () => body,
   };
 }
 
@@ -53,6 +54,18 @@ function installFetch() {
       return jsonResponse({ features: ['Single Player'], epicFeatures: ['Cloud Saves'] });
     }
     if (value.includes('/offers/')) return jsonResponse(detailOffer);
+    if (value.includes('/autocomplete')) return jsonResponse({ elements: [searchOffer] });
+    if (value.includes('/api/storesearch/')) {
+      return jsonResponse({ items: [{ id: 1145360, name: searchOffer.title, type: 'app' }] });
+    }
+    if (value.includes('/api/appdetails/')) {
+      return jsonResponse({
+        1145360: {
+          success: true,
+          data: { categories: [{ id: 23, description: 'Steam Cloud' }] },
+        },
+      });
+    }
     return jsonResponse({ total: 1, page: 1, limit: 24, offers: [searchOffer] });
   };
   return calls;
@@ -101,6 +114,38 @@ test('Vercel search function supports browse mode', async () => {
     assert.equal(data.browse, true);
     assert.equal(data.query, '');
     assert.equal(data.offers.length, 1);
+  });
+});
+
+test('Vercel suggest function returns typo-tolerant suggestions', async () => {
+  await withMockFetch(async () => {
+    const { default: handler } = await import('../api/suggest.js?vercel-suggest=1');
+    const res = makeRes();
+    await handler(
+      { method: 'GET', url: '/api/suggest?q=Hadse&country=US', headers: {}, query: {} },
+      res,
+    );
+
+    assert.equal(res.statusCode, 200);
+    const data = JSON.parse(res.body);
+    assert.equal(data.suggestions[0].title, 'Alan Wake 2');
+  });
+});
+
+test('Vercel steam function returns Steam Cloud status', async () => {
+  await withMockFetch(async () => {
+    const { default: handler } = await import('../api/steam.js?vercel-steam=1');
+    const res = makeRes();
+    await handler(
+      { method: 'GET', url: '/api/steam?title=Alan%20Wake%202&country=US', headers: {}, query: {} },
+      res,
+    );
+
+    assert.equal(res.statusCode, 200);
+    const data = JSON.parse(res.body);
+    assert.equal(data.steam.found, true);
+    assert.equal(data.steam.cloudSave, true);
+    assert.equal(data.steam.appId, '1145360');
   });
 });
 

@@ -38,11 +38,15 @@
               id="search-input"
               name="q"
               type="search"
-              placeholder="Search games"
+              placeholder="Search games, typos welcome"
               minlength="2"
               maxlength="100"
               enterkeyhint="search"
               spellcheck="false"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="suggest-popover"
             />
             <button id="clear-search" class="clear-search" type="button" aria-label="Clear search" hidden>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -51,6 +55,7 @@
             </button>
           </div>
           <button class="search-button" type="submit">Search</button>
+          <div id="suggest-popover" class="suggest-popover" role="listbox" aria-label="Game suggestions" hidden></div>
         </form>
 
         <div class="topbar-actions">
@@ -139,6 +144,7 @@
             <div class="results-title">
               <h2 id="results-heading">Recent cloud-save games</h2>
               <p id="results-meta" class="results-meta" aria-live="polite"></p>
+              <p id="search-note" class="search-note" hidden></p>
             </div>
             <p class="results-hint">Select a game for details</p>
           </div>

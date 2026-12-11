@@ -26,6 +26,8 @@ const els = {
   meta: document.querySelector('#results-meta'),
   heading: document.querySelector('#results-heading'),
   state: document.querySelector('#state'),
+  searchNote: document.querySelector('#search-note'),
+  suggestPopover: document.querySelector('#suggest-popover'),
   loadMoreWrap: document.querySelector('#load-more-wrap'),
   loadMore: document.querySelector('#load-more'),
   dialog: document.querySelector('#game-dialog'),
@@ -45,6 +47,8 @@ const state = {
   browse: true,
   loading: false,
   controller: null,
+  correctedFrom: '',
+  correctedQuery: '',
 };
 
 class HttpError extends Error {
@@ -235,9 +239,22 @@ function showState({ icon = 'empty', title, message, actionLabel, onAction }) {
 function updateHeading() {
   if (state.browse) {
     els.heading.textContent = state.cloudOnly ? 'Recent cloud-save games' : 'Recently updated games';
-  } else {
-    els.heading.textContent = `Results for “${state.query}”`;
+    return;
   }
+
+  const headingQuery = state.correctedQuery || state.query;
+  els.heading.textContent = `Results for “${headingQuery}”`;
+}
+
+function updateSearchNote() {
+  if (!state.correctedFrom || !state.correctedQuery) {
+    els.searchNote.hidden = true;
+    els.searchNote.textContent = '';
+    return;
+  }
+
+  els.searchNote.textContent = `No exact matches for “${state.correctedFrom}” — showing fuzzy matches for “${state.correctedQuery}”.`;
+  els.searchNote.hidden = false;
 }
 
 function updateMeta() {
@@ -265,6 +282,7 @@ function renderFirstPage() {
   els.results.replaceChildren(...state.offers.map((game, index) => createRow(game, index)));
   updateHeading();
   updateMeta();
+  updateSearchNote();
 
   if (state.offers.length === 0) {
     showState({
@@ -320,8 +338,144 @@ function persistPreferences() {
   }
 }
 
+/* ==========================================================================
+   Typo-tolerant suggestions
+   ========================================================================== */
+
+const suggestCache = new Map();
+let suggestItems = [];
+let suggestActive = -1;
+let suggestTimer = null;
+let suggestController = null;
+
+function hideSuggestions() {
+  suggestItems = [];
+  suggestActive = -1;
+  suggestController?.abort();
+  suggestController = null;
+  els.suggestPopover.hidden = true;
+  els.suggestPopover.replaceChildren();
+  els.input.setAttribute('aria-expanded', 'false');
+  els.input.removeAttribute('aria-activedescendant');
+}
+
+function setActiveSuggestion(index) {
+  const options = [...els.suggestPopover.querySelectorAll('.suggest-item')];
+  if (!options.length) return;
+  suggestActive = ((index % options.length) + options.length) % options.length;
+
+  options.forEach((option, optionIndex) => {
+    const active = optionIndex === suggestActive;
+    option.classList.toggle('is-active', active);
+    option.setAttribute('aria-selected', String(active));
+    if (active) {
+      els.input.setAttribute('aria-activedescendant', option.id);
+      option.scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
+
+function renderSuggestions(items) {
+  hideSuggestions();
+  if (!items.length) return;
+
+  suggestItems = items;
+  const fragment = document.createDocumentFragment();
+
+  items.forEach((game, index) => {
+    const option = make('button', 'suggest-item');
+    option.type = 'button';
+    option.id = `suggest-option-${index}`;
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', 'false');
+
+    const thumb = make('span', 'suggest-thumb');
+    const imageUrl = validImage(game.thumbnail || game.image);
+    if (imageUrl) {
+      const img = make('img');
+      img.src = imageUrl;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+      thumb.append(img);
+    }
+
+    const main = make('span', 'suggest-main');
+    main.append(make('strong', '', game.title));
+    const studio = game.developer || game.publisher;
+    if (studio) main.append(make('small', '', studio));
+
+    const badge = createCloudBadge(game.cloudSave);
+    badge.classList.add('suggest-badge');
+
+    option.append(thumb, main, badge);
+    option.addEventListener('mousedown', (event) => event.preventDefault());
+    option.addEventListener('click', () => selectSuggestion(game));
+    option.addEventListener('mouseenter', () => setActiveSuggestion(index));
+    fragment.append(option);
+  });
+
+  els.suggestPopover.replaceChildren(fragment);
+  els.suggestPopover.hidden = false;
+  els.input.setAttribute('aria-expanded', 'true');
+  suggestActive = -1;
+}
+
+function selectSuggestion(game) {
+  hideSuggestions();
+  els.input.value = game.title;
+  els.clear.hidden = false;
+  loadCatalog({ query: game.title });
+  els.input.focus();
+}
+
+async function fetchSuggestions(query, { focusFirst = false } = {}) {
+  const q = String(query ?? '').trim();
+  if (q.length < 2) {
+    hideSuggestions();
+    return;
+  }
+
+  const cacheKey = `${state.country}:${q.toLowerCase()}`;
+  if (suggestCache.has(cacheKey)) {
+    renderSuggestions(suggestCache.get(cacheKey));
+    if (focusFirst && suggestItems.length) setActiveSuggestion(0);
+    return;
+  }
+
+  suggestController?.abort();
+  const controller = new AbortController();
+  suggestController = controller;
+
+  try {
+    const params = new URLSearchParams({ q, country: state.country });
+    const response = await fetch(apiUrl(`api/suggest?${params}`), { signal: controller.signal });
+    if (!response.ok) return;
+    const data = await response.json().catch(() => ({}));
+    if (controller.signal.aborted) return;
+
+    const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
+    if (suggestCache.size >= 60) {
+      const oldest = suggestCache.keys().next().value;
+      if (oldest) suggestCache.delete(oldest);
+    }
+    suggestCache.set(cacheKey, suggestions);
+
+    if (
+      els.input.value.trim().toLowerCase() === q.toLowerCase() &&
+      document.activeElement === els.input
+    ) {
+      renderSuggestions(suggestions);
+      if (focusFirst && suggestItems.length) setActiveSuggestion(0);
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') hideSuggestions();
+  }
+}
+
 async function loadCatalog({ query = state.query, page = 1, append = false, browse = false } = {}) {
   const q = String(query ?? '').trim();
+  hideSuggestions();
 
   if (!browse && q.length < 2) {
     if (!q) return loadCatalog({ browse: true, page: 1 });
@@ -350,9 +504,12 @@ async function loadCatalog({ query = state.query, page = 1, append = false, brow
     state.offers = [];
     state.total = 0;
     state.hasMore = false;
+    state.correctedFrom = '';
+    state.correctedQuery = '';
     els.loadMoreWrap.hidden = true;
     els.resultsScroll.scrollTop = 0;
     els.meta.textContent = '';
+    updateSearchNote();
     showSkeletons();
     updateHeading();
   }
@@ -383,6 +540,8 @@ async function loadCatalog({ query = state.query, page = 1, append = false, brow
     state.page = data.page ?? page;
     state.total = data.total ?? 0;
     state.hasMore = Boolean(data.hasMore);
+    state.correctedFrom = data.correctedFrom || '';
+    state.correctedQuery = data.correctedQuery || '';
     state.offers = append ? state.offers.concat(data.offers ?? []) : (data.offers ?? []);
 
     if (append) renderAppended(previousCount);
@@ -537,6 +696,10 @@ function renderDialog(game) {
   actions.append(link);
   content.append(actions);
 
+  const steamSlot = make('div', 'steam-slot');
+  steamSlot.hidden = true;
+  content.append(steamSlot);
+
   const sourceNote =
     game.cloudSaveSource === 'features'
       ? 'Cloud save status comes from Epic’s store feature list.'
@@ -551,6 +714,54 @@ function renderDialog(game) {
 
   layout.append(content);
   els.dialogBody.replaceChildren(layout);
+  loadSteamOffer(game, steamSlot);
+}
+
+async function loadSteamOffer(game, slot) {
+  steamController?.abort();
+  const controller = new AbortController();
+  steamController = controller;
+
+  try {
+    const params = new URLSearchParams({ title: game.title, country: state.country });
+    const response = await fetch(apiUrl(`api/steam?${params}`), { signal: controller.signal });
+    if (!response.ok) return;
+
+    const data = await response.json().catch(() => ({}));
+    const steam = data.steam;
+    if (
+      controller.signal.aborted ||
+      !slot.isConnected ||
+      !steam?.found ||
+      steam.cloudSave !== true
+    ) {
+      return;
+    }
+
+    const link = make('a', 'steam-link');
+    link.href = steam.url || `https://store.steampowered.com/app/${steam.appId}/`;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+
+    const logo = make('img');
+    logo.src = new URL('steam.svg', APP_BASE).href;
+    logo.alt = '';
+    logo.width = 22;
+    logo.height = 22;
+
+    const copy = make('span', 'steam-copy');
+    copy.append(make('strong', '', 'Steam better as this, buy on Steam'));
+    copy.append(make('small', '', 'Steam Cloud saves supported'));
+
+    const external = make('span', 'steam-external');
+    external.innerHTML = ICONS.external;
+
+    link.append(logo, copy, external);
+    slot.replaceChildren(link);
+    slot.hidden = false;
+  } catch (error) {
+    if (error.name !== 'AbortError') slot.hidden = true;
+  }
 }
 
 function renderDialogError(message, game) {
@@ -567,8 +778,11 @@ function renderDialogError(message, game) {
 }
 
 let dialogController = null;
+let steamController = null;
 
 async function openGame(game) {
+  steamController?.abort();
+  steamController = null;
   els.dialogBody.replaceChildren();
   const loading = make('div', 'dialog-loading');
   loading.innerHTML = '<div class="spinner"></div><p>Checking Epic’s catalog…</p>';
@@ -604,6 +818,7 @@ let inputTimer;
 els.form.addEventListener('submit', (event) => {
   event.preventDefault();
   clearTimeout(inputTimer);
+  hideSuggestions();
   const q = els.input.value.trim();
   if (q.length >= 2) loadCatalog({ query: q });
   else if (!q) resetToBrowse();
@@ -620,17 +835,62 @@ els.input.addEventListener('input', () => {
   els.clear.hidden = !els.input.value;
 
   clearTimeout(inputTimer);
+  clearTimeout(suggestTimer);
+  hideSuggestions();
+
   if (q.length >= 2) {
-    inputTimer = setTimeout(() => {
-      if (els.input.value.trim() === q && q !== state.query) loadCatalog({ query: q });
-    }, 420);
+    suggestTimer = setTimeout(() => {
+      if (els.input.value.trim() === q) fetchSuggestions(q);
+    }, 220);
   } else if (!q && !state.browse) {
     inputTimer = setTimeout(resetToBrowse, 250);
   }
 });
 
+els.input.addEventListener('focus', () => {
+  const q = els.input.value.trim();
+  if (q.length >= 2) fetchSuggestions(q);
+});
+
+els.input.addEventListener('keydown', (event) => {
+  const q = els.input.value.trim();
+
+  if (event.key === 'ArrowDown') {
+    if (q.length < 2) return;
+    event.preventDefault();
+    if (els.suggestPopover.hidden) fetchSuggestions(q, { focusFirst: true });
+    else setActiveSuggestion(suggestActive + 1);
+    return;
+  }
+
+  if (event.key === 'ArrowUp') {
+    if (q.length < 2) return;
+    event.preventDefault();
+    if (els.suggestPopover.hidden) fetchSuggestions(q, { focusFirst: true });
+    else setActiveSuggestion(suggestActive - 1);
+    return;
+  }
+
+  if (event.key === 'Enter' && !els.suggestPopover.hidden) {
+    if (suggestActive >= 0 && suggestItems[suggestActive]) {
+      event.preventDefault();
+      selectSuggestion(suggestItems[suggestActive]);
+    }
+    return;
+  }
+
+  if (event.key === 'Escape' && !els.suggestPopover.hidden) {
+    event.preventDefault();
+    hideSuggestions();
+  }
+
+  if (event.key === 'Tab') hideSuggestions();
+});
+
 els.clear.addEventListener('click', () => {
   clearTimeout(inputTimer);
+  clearTimeout(suggestTimer);
+  hideSuggestions();
   resetToBrowse();
   els.input.focus();
 });
@@ -638,12 +898,14 @@ els.clear.addEventListener('click', () => {
 els.cloudOnly.addEventListener('change', () => {
   state.cloudOnly = els.cloudOnly.checked;
   persistPreferences();
+  hideSuggestions();
   loadCatalog({ browse: state.browse, query: state.query });
 });
 
 els.region.addEventListener('change', () => {
   state.country = els.region.value;
   persistPreferences();
+  hideSuggestions();
   loadCatalog({ browse: state.browse, query: state.query });
 });
 
@@ -665,6 +927,8 @@ els.suggestions.addEventListener('click', (event) => {
   els.input.value = q;
   els.clear.hidden = false;
   clearTimeout(inputTimer);
+  clearTimeout(suggestTimer);
+  hideSuggestions();
   loadCatalog({ query: q });
 });
 
@@ -676,6 +940,12 @@ els.dialog.addEventListener('close', () => {
   document.body.classList.remove('dialog-open');
   dialogController?.abort();
   dialogController = null;
+  steamController?.abort();
+  steamController = null;
+});
+
+document.addEventListener('pointerdown', (event) => {
+  if (!els.form.contains(event.target)) hideSuggestions();
 });
 
 document.addEventListener('keydown', (event) => {

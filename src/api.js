@@ -4,6 +4,7 @@ import {
   ValidationError,
   createEpicClient,
 } from './epic.js';
+import { SteamError, createSteamClient } from './steam.js';
 
 export function sendJson(res, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
@@ -86,7 +87,7 @@ function searchParamsFrom(req) {
  * Shared by the local HTTP server and Vercel Functions, so both deployments
  * expose identical routes, validation, caching, and errors.
  */
-export function createApiRouter({ epic = createEpicClient() } = {}) {
+export function createApiRouter({ epic = createEpicClient(), steam = createSteamClient() } = {}) {
   async function health(req, res) {
     if (!allowGet(req, res)) return;
     sendJson(res, 200, { ok: true, cloudSaveTag: CLOUD_SAVE_TAG_ID });
@@ -116,6 +117,47 @@ export function createApiRouter({ epic = createEpicClient() } = {}) {
     }
   }
 
+  async function suggest(req, res) {
+    if (!allowGet(req, res)) return;
+    try {
+      const { query, country, locale } = searchParamsFrom(req);
+      const result = await epic.autocompleteGames({ query, country, locale, limit: 6 });
+      sendJson(res, 200, result, {
+        'cache-control': 'public, max-age=0, s-maxage=300, stale-while-revalidate=600',
+      });
+    } catch (error) {
+      sendError(res, error);
+    }
+  }
+
+  async function steamGame(req, res) {
+    if (!allowGet(req, res)) return;
+    try {
+      const { query, country } = searchParamsFrom(req);
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const queryTitle = req.query?.title;
+      const title =
+        url.searchParams.get('title') ??
+        (Array.isArray(queryTitle) ? queryTitle[0] : queryTitle) ??
+        query;
+      const result = await steam.lookupGame({ title, country });
+      sendJson(
+        res,
+        200,
+        { steam: result },
+        { 'cache-control': 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400' },
+      );
+    } catch (error) {
+      if (error instanceof SteamError) {
+        sendJson(res, error.status, {
+          error: { code: 'STEAM_UNAVAILABLE', message: error.message },
+        });
+        return;
+      }
+      sendError(res, error);
+    }
+  }
+
   async function game(req, res, id) {
     if (!allowGet(req, res)) return;
     try {
@@ -135,6 +177,8 @@ export function createApiRouter({ epic = createEpicClient() } = {}) {
   async function route(req, res, pathname) {
     if (pathname === '/api/health') return health(req, res);
     if (pathname === '/api/search') return search(req, res);
+    if (pathname === '/api/suggest') return suggest(req, res);
+    if (pathname === '/api/steam') return steamGame(req, res);
 
     const match = pathname.match(/^\/api\/games\/([^/]+)\/?$/);
     if (match) return game(req, res, decodeURIComponent(match[1]));
@@ -145,5 +189,5 @@ export function createApiRouter({ epic = createEpicClient() } = {}) {
     });
   }
 
-  return { route, health, search, game };
+  return { route, health, search, suggest, steam: steamGame, game };
 }

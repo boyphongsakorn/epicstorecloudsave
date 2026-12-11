@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from '../dev-server.js';
 
+const STEAM = {
+  found: true,
+  appId: '1145360',
+  name: 'Hades',
+  cloudSave: true,
+  url: 'https://store.steampowered.com/app/1145360/',
+};
+
 const GAME = {
   id: 'a7364ebfa54147f1b90f78a81c8093f7',
   title: 'Alan Wake 2',
@@ -38,13 +46,23 @@ async function withServer(run) {
         hasMore: false,
       };
     },
+    async autocompleteGames(params) {
+      calls.push({ ...params, suggest: true });
+      return { suggestions: [GAME] };
+    },
     async getGame(id) {
       calls.push({ id });
       return GAME;
     },
   };
+  const steam = {
+    async lookupGame(params) {
+      calls.push({ ...params, steam: true });
+      return STEAM;
+    },
+  };
 
-  const server = createServer({ epic });
+  const server = createServer({ epic, steam });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address();
@@ -83,6 +101,32 @@ test('GET /api/search?browse=1 returns recent catalog results', async () => {
     assert.equal(data.offers.length, 1);
     assert.equal(calls[0].browse, true);
     assert.equal(calls[0].cloudOnly, true);
+  });
+});
+
+test('GET /api/suggest proxies typo-tolerant suggestions', async () => {
+  await withServer(async ({ base, calls }) => {
+    const response = await fetch(`${base}/api/suggest?q=Hadse&country=US`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control'), /s-maxage=300/);
+
+    const data = await response.json();
+    assert.equal(data.suggestions.length, 1);
+    assert.equal(calls[0].suggest, true);
+    assert.equal(calls[0].query, 'Hadse');
+  });
+});
+
+test('GET /api/steam returns Steam Cloud status', async () => {
+  await withServer(async ({ base, calls }) => {
+    const response = await fetch(`${base}/api/steam?title=Hades&country=US`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control'), /s-maxage=3600/);
+
+    const data = await response.json();
+    assert.deepEqual(data.steam, STEAM);
+    assert.equal(calls[0].steam, true);
+    assert.equal(calls[0].title, 'Hades');
   });
 });
 
@@ -136,6 +180,10 @@ test('routes keep working under a proxy prefix', async () => {
     const font = await fetch(`${base}/proxy/3000/fonts/dm-sans.woff2`);
     assert.equal(font.status, 200);
     assert.match(font.headers.get('content-type'), /font\/woff2/);
+
+    const steamIcon = await fetch(`${base}/proxy/3000/steam.svg`);
+    assert.equal(steamIcon.status, 200);
+    assert.match(steamIcon.headers.get('content-type'), /image\/svg/);
 
     const search = await fetch(`${base}/proxy/3000/api/search?q=Alan`);
     assert.equal(search.status, 200);

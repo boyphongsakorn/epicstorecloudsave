@@ -6,6 +6,7 @@ import {
   ValidationError,
   createEpicClient,
   detectCloudSave,
+  isLikelyTitleMatch,
   normalizeOffer,
   normalizePrice,
 } from '../src/epic.js';
@@ -99,8 +100,18 @@ test('normalizeOffer adds small Epic CDN thumbnails', () => {
     }),
   );
 
-  const thumbnail = new URL(game.thumbnail);
-  const large = new URL(game.imageLarge);
+  const proxyPath = '/fhcphvsghs/quality=low/';
+  const original = new URL(game.image);
+  const thumbnailProxy = new URL(game.thumbnail);
+  const largeProxy = new URL(game.imageLarge);
+
+  assert.equal(original.hostname, 'img.gs');
+  assert.equal(thumbnailProxy.hostname, 'img.gs');
+  assert.equal(largeProxy.hostname, 'img.gs');
+
+  const thumbnail = new URL(decodeURIComponent(thumbnailProxy.pathname.slice(proxyPath.length)));
+  const large = new URL(decodeURIComponent(largeProxy.pathname.slice(proxyPath.length)));
+  assert.equal(thumbnail.hostname, 'cdn1.epicgames.com');
   assert.equal(thumbnail.searchParams.get('resize'), '1');
   assert.equal(thumbnail.searchParams.get('w'), '160');
   assert.equal(thumbnail.searchParams.get('h'), '200');
@@ -181,6 +192,63 @@ test('browseGames can include non-cloud games', async () => {
 
   assert.equal(calls[0].searchParams.get('tags'), null);
   assert.equal(result.offers[0].cloudSave, null);
+});
+
+test('isLikelyTitleMatch accepts typos and rejects unrelated games', () => {
+  assert.equal(isLikelyTitleMatch('Hadse', 'Hades'), true);
+  assert.equal(isLikelyTitleMatch('Alen Wake 2', 'Alan Wake 2'), true);
+  assert.equal(isLikelyTitleMatch('Contorl', 'Control'), true);
+  assert.equal(isLikelyTitleMatch('zelda', 'Supraland'), false);
+});
+
+test('autocompleteGames returns deduped base-game suggestions', async () => {
+  const calls = [];
+  const client = createEpicClient({
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return jsonResponse({
+        elements: [
+          sampleOffer({ title: 'Hades', id: GAME_ID }),
+          sampleOffer({ title: 'Hades', id: 'b7364ebfa54147f1b90f78a81c8093f7' }),
+          sampleOffer({ title: 'Hades + Soundtrack', offerType: 'EDITION' }),
+        ],
+      });
+    },
+  });
+
+  const result = await client.autocompleteGames({ query: 'Hadse', country: 'US' });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].pathname, '/autocomplete');
+  assert.equal(calls[0].searchParams.get('query'), 'Hadse');
+  assert.equal(result.suggestions.length, 1);
+  assert.equal(result.suggestions[0].title, 'Hades');
+});
+
+test('searchGames corrects a zero-result query via autocomplete', async () => {
+  const calls = [];
+  const client = createEpicClient({
+    fetchImpl: async (url) => {
+      calls.push(url);
+      if (url.pathname === '/autocomplete') {
+        return jsonResponse({ elements: [sampleOffer({ title: 'Hades' })] });
+      }
+      const title = url.searchParams.get('title');
+      if (title === 'Hadse') return jsonResponse({ total: 0, offers: [] });
+      if (title === 'Hades') {
+        return jsonResponse({ total: 1, page: 1, limit: 24, offers: [sampleOffer({ title: 'Hades' })] });
+      }
+      return jsonResponse({ total: 0, offers: [] });
+    },
+  });
+
+  const result = await client.searchGames({ query: 'Hadse' });
+
+  assert.equal(result.correctedFrom, 'Hadse');
+  assert.equal(result.correctedQuery, 'Hades');
+  assert.equal(result.fuzzy, true);
+  assert.equal(result.offers[0].title, 'Hades');
+  assert.ok(calls.some((url) => url.pathname === '/autocomplete'));
 });
 
 test('searchGames validates short queries and caps pagination', async () => {

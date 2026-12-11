@@ -22,7 +22,7 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2',
 };
 
-const KNOWN_STATIC = new Set(['/styles.css', '/app.js', '/favicon.svg']);
+const KNOWN_STATIC = new Set(['/styles.css', '/app.js', '/favicon.svg', '/steam.svg']);
 
 function isAppPath(pathname) {
   return (
@@ -110,8 +110,8 @@ async function serveStatic(req, res, pathname, publicDir = PUBLIC_DIR) {
   res.end(body ?? undefined);
 }
 
-export function createServer({ epic = createEpicClient(), publicDir = PUBLIC_DIR } = {}) {
-  const api = createApiRouter({ epic });
+export function createServer({ epic = createEpicClient(), steam, publicDir = PUBLIC_DIR } = {}) {
+  const api = createApiRouter({ epic, steam });
 
   return http.createServer(async (req, res) => {
     try {

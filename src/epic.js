@@ -90,6 +90,42 @@ export function detectCloudSave(tags) {
   );
 }
 
+function normalizeTitle(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function editDistance(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+
+  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    let diagonal = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const previous = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diagonal = previous;
+    }
+  }
+  return row[b.length];
+}
+
+/** Cheap typo guard so fuzzy corrections stay close to what was typed. */
+export function isLikelyTitleMatch(query, candidate) {
+  const a = normalizeTitle(query);
+  const b = normalizeTitle(candidate);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const threshold = Math.max(2, Math.ceil(Math.max(a.length, b.length) * 0.34));
+  return editDistance(a, b) <= threshold;
+}
+
 export function normalizePrice(price) {
   if (!price || typeof price !== 'object') return null;
   const precision = Number.isInteger(price.precision) ? price.precision : 2;
@@ -109,18 +145,33 @@ export function normalizePrice(price) {
   };
 }
 
-function sizedImage(url, width, height) {
-  if (!url) return null;
+const EPIC_IMAGE_HOSTS = /(^|\.)epicgames\.com$|(^|\.)unrealengine\.com$/;
+const IMAGE_CACHE_PREFIX = 'https://img.gs/fhcphvsghs/quality=low/';
+
+function isEpicImage(url) {
   try {
-    const parsed = new URL(url);
-    if (!/(^|\.)epicgames\.com$|(^|\.)unrealengine\.com$/.test(parsed.hostname)) return url;
-    parsed.searchParams.set('resize', '1');
-    parsed.searchParams.set('w', String(width));
-    parsed.searchParams.set('h', String(height));
-    return parsed.toString();
+    return EPIC_IMAGE_HOSTS.test(new URL(url).hostname);
   } catch {
-    return url;
+    return false;
   }
+}
+
+/**
+ * Route Epic cover art through the ImageOptim cache proxy. The source URL is
+ * encoded so its own resize query string survives.
+ */
+function cachedImage(url) {
+  if (!url || !isEpicImage(url) || url.startsWith(IMAGE_CACHE_PREFIX)) return url;
+  return `${IMAGE_CACHE_PREFIX}${encodeURIComponent(url)}`;
+}
+
+function sizedImage(url, width, height) {
+  if (!url || !isEpicImage(url)) return url;
+  const parsed = new URL(url);
+  parsed.searchParams.set('resize', '1');
+  parsed.searchParams.set('w', String(width));
+  parsed.searchParams.set('h', String(height));
+  return parsed.toString();
 }
 
 function tagsFrom(raw) {
@@ -160,10 +211,10 @@ export function normalizeOffer(raw, { locale = 'en-US' } = {}) {
     offerType: raw.offerType || '',
     releaseDate: raw.releaseDate || raw.pcReleaseDate || null,
     price: normalizePrice(raw.price),
-    image,
+    image: cachedImage(image),
     // Small list thumbnails and a 2x dialog image keep the console fast.
-    thumbnail: sizedImage(image, 160, 200),
-    imageLarge: sizedImage(image, 600, 750),
+    thumbnail: cachedImage(sizedImage(image, 160, 200)),
+    imageLarge: cachedImage(sizedImage(image, 600, 750)),
     tags,
     cloudSave,
     cloudSaveSource: cloudSave === null ? null : 'tag',
@@ -319,7 +370,83 @@ export function createEpicClient({
       ...(cloudOnly ? { tags: CLOUD_SAVE_TAG_ID } : {}),
     };
 
-    return queryCatalog(params, `search:${JSON.stringify(params)}`);
+    const result = await queryCatalog(params, `search:${JSON.stringify(params)}`);
+    if (result.total > 0) return result;
+
+    // Zero-result fallback: the catalog autocomplete is typo tolerant. If it
+    // proposes a close title, run that instead and tell the UI what changed.
+    try {
+      const { suggestions } = await autocompleteGames({
+        query: title,
+        country: paging.country,
+        locale,
+        limit: 5,
+      });
+      const correction = suggestions.find(
+        (suggestion) =>
+          suggestion.title.toLowerCase() !== title.toLowerCase() &&
+          isLikelyTitleMatch(title, suggestion.title),
+      );
+
+      if (correction) {
+        const correctedParams = { ...params, title: correction.title };
+        const corrected = await queryCatalog(
+          correctedParams,
+          `search:${JSON.stringify(correctedParams)}`,
+        );
+        if (corrected.total > 0) {
+          return {
+            ...corrected,
+            correctedFrom: title,
+            correctedQuery: correction.title,
+            fuzzy: true,
+          };
+        }
+      }
+    } catch {
+      // Suggestions are best-effort; keep the original empty result on failure.
+    }
+
+    return result;
+  }
+
+  async function autocompleteGames({
+    query,
+    country = 'US',
+    locale = 'en-US',
+    limit = 6,
+  } = {}) {
+    const title = String(query ?? '').trim();
+    if (title.length < 2) throw new ValidationError('Enter at least 2 characters to search');
+    if (title.length > 100) throw new ValidationError('Search text must be 100 characters or fewer');
+
+    const paging = safePaging(1, limit, country);
+    const params = { query: title, country: paging.country, locale };
+    const cacheKey = `suggest:${JSON.stringify({ ...params, limit: paging.limit })}`;
+    const cached = cache.get(cacheKey);
+    if (cached) return { ...cached, cached: true };
+
+    const data = await request('/autocomplete', params);
+    const elements = Array.isArray(data?.elements) ? data.elements : [];
+    const seen = new Set();
+    const suggestions = [];
+
+    for (const element of elements) {
+      if (element?.offerType && element.offerType !== 'BASE_GAME') continue;
+      const normalized = normalizeOffer(
+        { ...element, price: element.price ?? element.currentPrice },
+        { locale: locale === 'en-US' ? 'en-US' : locale },
+      );
+      const key = normalized.title.toLowerCase();
+      if (!normalized.title || seen.has(key)) continue;
+      seen.add(key);
+      suggestions.push(normalized);
+      if (suggestions.length >= paging.limit) break;
+    }
+
+    const result = { suggestions };
+    cache.set(cacheKey, result);
+    return { ...result, cached: false };
   }
 
   /**
@@ -410,5 +537,5 @@ export function createEpicClient({
     return { ...result, cached: false };
   }
 
-  return { searchGames, browseGames, getGame, clearCache: cache.clear };
+  return { searchGames, browseGames, autocompleteGames, getGame, clearCache: cache.clear };
 }

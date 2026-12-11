@@ -9,10 +9,11 @@
 
 ## Architecture
 
-- `dev-server.js` — local zero-dependency HTTP server; exports `createServer({ epic, publicDir })` for tests; serves `public/` and `/api/*`.
+- `dev-server.js` — local zero-dependency HTTP server; exports `createServer({ epic, steam, publicDir })` for tests; serves `public/` and `/api/*`.
 - `src/api.js` — shared API router used by both `dev-server.js` and the Vercel Functions in `api/`. Put route logic here, not in each entrypoint.
-- `api/` — Vercel Functions (`search.js`, `health.js`, `games/[id].js`). Vercel serves `public/**` statically.
+- `api/` — Vercel Functions (`search.js`, `suggest.js`, `steam.js`, `health.js`, `games/[id].js`). Vercel serves `public/**` statically.
 - `src/epic.js` — EGData client, response normalization, cloud-save detection, in-memory LRU/TTL cache.
+- `src/steam.js` — Steam Store search + appdetails Cloud check (`category id 23`), title matching, 1-hour cache.
 - `public/` — vanilla HTML/CSS/ES modules; no client framework or build. Browser calls only same-origin `/api/*`.
 - Env: `PORT` (3000), `HOST` (0.0.0.0), `EGDATA_API_BASE`.
 
@@ -22,6 +23,7 @@
 - Layout contract: `body` never scrolls; `.app` is `100dvh`; `.workspace` is a fixed sidebar + results grid; only `.results-scroll` (and the sidebar on short screens) scrolls. Do not reintroduce a page-level hero or page scroll.
 - Initial state is a live browse (`/api/search?browse=1`) of recently updated cloud-save games, so the first screen is useful without typing.
 - Result rows are `.game-row` (not cards). They stagger via the `--i` custom property set in `app.js`; keep `animation-fill-mode: backwards`.
+- Cover art is normalized in `src/epic.js`: `thumbnail` is a 160×200 Epic CDN resize, `imageLarge` is 600×750, and both are wrapped in `https://img.gs/fhcphvsghs/quality=low/<encoded source>` for image caching. Keep the source URL encoded; never double-prefix an already-proxied URL.
 - Status colors are semantic: mint = cloud saves, slate = no cloud saves, amber = unknown. Do not reuse them as decoration.
 - Keep visible keyboard focus, dark-mode text contrast, >=44px touch targets where possible, and `prefers-reduced-motion` handling.
 
@@ -29,6 +31,9 @@
 
 - Official `store.epicgames.com/graphql` is Cloudflare-blocked for server requests. Do not switch back to it; use EGData (`https://api.egdata.app`): `/search/v2/search`, `/offers/:id`, `/offers/:id/features`.
 - Browse mode (`epic.browseGames`, `GET /api/search?browse=1`) is the same search endpoint with `tags=21894`, `offerType=BASE_GAME`, and `sortBy=lastModifiedDate&sortDir=desc`; it deliberately has no title requirement.
+- Typo tolerance: `epic.autocompleteGames` calls EGData `/autocomplete` for the search dropdown and for zero-result corrections. `isLikelyTitleMatch` (Levenshtein guard) prevents wild corrections; successful corrections return `correctedFrom`/`correctedQuery` and the UI shows a fuzzy-match note.
+- The search input does not auto-run full searches on every keystroke; typing fetches suggestions, and Enter/click runs the search. Keep the 220ms suggestion debounce and client cache to respect the catalog rate limit.
+- Steam CTA lives in the detail dialog only (rows are not enriched): call `/api/steam?title=…` asynchronously and render the button only when `steam.found && steam.cloudSave === true`. Copy is exactly “Steam better as this, buy on Steam”. Steam failure/absence must stay silent; never block detail rendering. Steam results cache for 1 hour.
 - Cloud save source of truth is Epic's feature tag id `21894` (`Cloud Saves`); fall back to the tag name, then `epicFeatures` from the features endpoint. Search results already include tags, so no per-game request is needed for the list.
 - Default search is `offerType=BASE_GAME` to exclude DLC/editions/demos. Cloud filter is the `tags=21894` query param.
 - Anonymous EGData search is limited (~28 req/min). Keep the 5-minute cache; handle 429 + `Retry-After`; do not add request loops or retry storms.
@@ -46,4 +51,4 @@
 ## Testing
 
 - Tests must stay offline: inject `fetchImpl` into `createEpicClient` or a fake `epic` into `createServer`.
-- `test/epic.test.js` covers normalization, cache, rate limits, malformed responses. `test/server.test.js` covers API routing, static serving, 404/405, and traversal.
+- `test/epic.test.js` covers normalization, cache, rate limits, fuzzy matching/corrections, and malformed responses. `test/server.test.js` covers API routing, suggestions, browse, static serving, 404/405, and traversal. `test/vercel.test.js` exercises the Vercel entrypoints.
