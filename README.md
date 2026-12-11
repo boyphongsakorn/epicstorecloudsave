@@ -6,7 +6,7 @@ Search the Epic Games Store catalog and see whether a game advertises **Cloud Sa
 
 ## Run it
 
-Requires Node.js 20 or newer. There are no npm dependencies and no build step.
+Requires Node.js 20 or newer locally. Vercel uses the pinned `24.x` runtime; there are no npm dependencies and no build step.
 
 ```bash
 npm start
@@ -36,6 +36,33 @@ npm run dev
 Epic tags store offers with a `Cloud Saves` feature. The tag's id (`21894`) is stable, so the server checks that id first and falls back to the localized tag name. If tags are missing, the game detail endpoint uses Epic's feature list (`epicFeatures`) as a fallback.
 
 A missing tag means the feature is **not advertised on the store page**. A game may still sync saves through its own service (Steam Cloud, Ubisoft Connect, etc.), so the UI calls this out.
+
+## Deploy on Vercel
+
+The project is Vercel-ready with no build step:
+
+- `public/**` is served as static output.
+- `api/search.js`, `api/health.js`, and `api/games/[id].js` become Vercel Functions.
+- `src/api.js` is the shared router, so local and Vercel behavior stay identical.
+- The local server is named `dev-server.js` on purpose; Vercel auto-detects a root `server.js` as a Node backend and would conflict with the `api/` + `public/` setup.
+
+Deploy by importing the repository at [vercel.com/new](https://vercel.com/new), or with the CLI:
+
+```bash
+npx vercel
+npx vercel --prod
+```
+
+No build command, output directory, or framework preset is required. If Vercel asks, use the **Other** preset and leave the build command empty.
+
+Optional environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `EGDATA_API_BASE` | `https://api.egdata.app` | Override the catalog API base URL |
+| `EGDATA_TIMEOUT_MS` | `8000` | Upstream timeout; kept below Vercel's 10s default |
+
+Successful API responses use `s-maxage=300` so Vercel's CDN can cache them for five minutes. The in-memory cache is per function instance and is not shared across cold starts.
 
 ## Data source
 
@@ -76,8 +103,10 @@ node --test --test-name-pattern="cloud save" test/epic.test.js
 ## Layout
 
 ```
-server.js          HTTP server, static files, /api routes, error mapping
+dev-server.js      local HTTP server, static files, and /api routes
+src/api.js         shared API router (also used by Vercel Functions)
 src/epic.js        EGData client, normalization, cloud-save detection, cache
+api/               Vercel Functions: /api/search, /api/games/:id, /api/health
 public/index.html  UI shell
 public/app.js      search, filtering, rendering, detail dialog
 public/styles.css  responsive dark theme
@@ -91,5 +120,6 @@ test/              node:test suites using mocked fetch
 | `PORT` | `3000` | HTTP port |
 | `HOST` | `0.0.0.0` | Bind address |
 | `EGDATA_API_BASE` | `https://api.egdata.app` | Override the catalog API base URL |
+| `EGDATA_TIMEOUT_MS` | `8000` | Upstream request timeout in milliseconds |
 
 Prices are shown in the selected region's currency. Data and availability come from Epic's public catalog and may lag behind the store.

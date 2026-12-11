@@ -131,9 +131,10 @@ function humanizeOfferType(type) {
     .join(' ');
 }
 
-function createCard(game) {
+function createCard(game, index = 0) {
   const card = make('article', 'game-card');
   card.tabIndex = 0;
+  card.style.setProperty('--i', String(index % 12));
   card.setAttribute('role', 'button');
   card.setAttribute('aria-label', `${game.title}. ${cloudLabel(game.cloudSave)}. View details.`);
 
@@ -255,7 +256,7 @@ function updateMeta() {
 }
 
 function renderFirstPage() {
-  els.results.replaceChildren(...state.offers.map(createCard));
+  els.results.replaceChildren(...state.offers.map((game, index) => createCard(game, index)));
   updateMeta();
 
   if (state.offers.length === 0) {
@@ -283,9 +284,9 @@ function renderFirstPage() {
 
 function renderAppended(previousCount) {
   const fragment = document.createDocumentFragment();
-  for (const game of state.offers.slice(previousCount)) {
-    fragment.append(createCard(game));
-  }
+  state.offers.slice(previousCount).forEach((game, index) => {
+    fragment.append(createCard(game, index));
+  });
   els.results.append(fragment);
   updateMeta();
   els.loadMoreWrap.hidden = !state.hasMore;
@@ -326,6 +327,7 @@ async function runSearch({ query = state.query, page = 1, append = false } = {})
   state.query = q;
   els.input.value = q;
   els.clear.hidden = false;
+  els.results.setAttribute('aria-busy', 'true');
 
   if (append) {
     els.loadMore.disabled = true;
@@ -396,6 +398,7 @@ async function runSearch({ query = state.query, page = 1, append = false } = {})
     if (state.controller === controller) {
       state.loading = false;
       state.controller = null;
+      els.results.setAttribute('aria-busy', 'false');
       els.loadMore.disabled = false;
       els.loadMore.textContent = 'Load more games';
     }
@@ -579,6 +582,7 @@ function resetSearch() {
   state.hasMore = false;
   els.input.value = '';
   els.clear.hidden = true;
+  els.results.removeAttribute('aria-busy');
   updateUrl();
   initialMessage();
 }

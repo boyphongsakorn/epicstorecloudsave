@@ -9,10 +9,19 @@
 
 ## Architecture
 
-- `server.js` — zero-dependency HTTP server; exports `createServer({ epic, publicDir })` for tests; serves `public/` and `/api/*`.
+- `dev-server.js` — local zero-dependency HTTP server; exports `createServer({ epic, publicDir })` for tests; serves `public/` and `/api/*`.
+- `src/api.js` — shared API router used by both `dev-server.js` and the Vercel Functions in `api/`. Put route logic here, not in each entrypoint.
+- `api/` — Vercel Functions (`search.js`, `health.js`, `games/[id].js`). Vercel serves `public/**` statically.
 - `src/epic.js` — EGData client, response normalization, cloud-save detection, in-memory LRU/TTL cache.
 - `public/` — vanilla HTML/CSS/ES modules; no client framework or build. Browser calls only same-origin `/api/*`.
 - Env: `PORT` (3000), `HOST` (0.0.0.0), `EGDATA_API_BASE`.
+
+## Theme / UI
+
+- `public/styles.css` is a dark “Neon HUD” system: deep navy, violet `#7C3AED`, rose `#F43F5E`, Russo One display + Chakra Petch body (Google Fonts). Tokens live in `:root`.
+- Status colors are semantic: mint = cloud saves, slate = no cloud saves, amber = unknown. Do not reuse them as decoration.
+- Result cards stagger via the `--i` custom property set in `app.js`; keep `animation-fill-mode: backwards` so the hover transform is not overridden.
+- Keep visible keyboard focus (inset rings on clipped buttons), dark-mode text contrast, and `prefers-reduced-motion` handling.
 
 ## Data source / cloud saves
 
@@ -28,7 +37,8 @@
 - Keep dynamic catalog text out of `innerHTML`; use `textContent`/`createElement`. `htmlToText` uses `DOMParser` for Epic's HTML descriptions.
 - Static serving must keep the path-traversal guard in `serveStatic`; tests pass a `publicDir`.
 - Validate offer ids (`32` hex chars) and search length (2–100) before upstream calls.
-- Subpath deployments: never add root-absolute browser URLs (`/api/...`, `/styles.css`, `/?q=`). `public/app.js` derives `APP_BASE` from `import.meta.url` and uses it for fetches/history; HTML assets stay relative. `server.js#resolveRoutePath` strips `X-Forwarded-Prefix` or a forwarded `/proxy/<port>/` prefix.
+- Subpath deployments: never add root-absolute browser URLs (`/api/...`, `/styles.css`, `/?q=`). `public/app.js` derives `APP_BASE` from `import.meta.url` and uses it for fetches/history; HTML assets stay relative. `dev-server.js#resolveRoutePath` strips `X-Forwarded-Prefix` or a forwarded `/proxy/<port>/` prefix.
+- Vercel: keep the root entry named `dev-server.js`, not `server.js` — Vercel auto-detects `server.js` as a Node backend and would conflict with `api/` + `public/`. The Vercel deploy needs no build step.
 
 ## Testing
 

@@ -7,7 +7,8 @@ export const CLOUD_SAVE_TAG_NAME = 'cloud saves';
 
 const DEFAULT_BASE_URL = 'https://api.egdata.app';
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
-const DEFAULT_TIMEOUT_MS = 12_000;
+// Keep below Vercel's default 10s function limit so timeouts map to a clean 504.
+const DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_CACHE_ENTRIES = 500;
 
 export class UpstreamError extends Error {
@@ -157,7 +158,7 @@ export function createEpicClient({
   baseUrl = process.env.EGDATA_API_BASE || DEFAULT_BASE_URL,
   ttlMs = DEFAULT_TTL_MS,
   now = Date.now,
-  timeoutMs = DEFAULT_TIMEOUT_MS,
+  timeoutMs = Number(process.env.EGDATA_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
   userAgent = 'epic-cloud-save-finder/1.0',
 } = {}) {
   if (typeof fetchImpl !== 'function') {

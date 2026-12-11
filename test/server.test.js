@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createServer } from '../server.js';
+import { createServer } from '../dev-server.js';
 
 const GAME = {
   id: 'a7364ebfa54147f1b90f78a81c8093f7',
@@ -51,7 +51,7 @@ test('GET /api/search proxies and shapes results', async () => {
   await withServer(async ({ base, calls }) => {
     const response = await fetch(`${base}/api/search?q=Alan%20Wake%202&country=GB&cloudOnly=1`);
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.match(response.headers.get('cache-control'), /s-maxage=300/);
 
     const data = await response.json();
     assert.equal(data.offers.length, 1);

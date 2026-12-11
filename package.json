@@ -5,12 +5,12 @@
   "description": "Search the Epic Games Store and see which games support cloud saves.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": "24.x"
   },
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
+    "start": "node dev-server.js",
+    "dev": "node --watch dev-server.js",
     "test": "node --test",
-    "check": "node --check server.js && node --check src/epic.js && node --check public/app.js"
+    "check": "node --check dev-server.js && node --check src/api.js && node --check src/epic.js && node --check public/app.js"
   }
 }
