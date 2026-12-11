@@ -119,6 +119,33 @@ test('normalizeOffer adds small Epic CDN thumbnails', () => {
   assert.equal(large.searchParams.get('h'), '750');
 });
 
+test('normalizeOffer uses offerMappings.pageSlug for store links', () => {
+  const game = normalizeOffer(
+    sampleOffer({
+      productSlug: null,
+      urlSlug: 'aa4ba301a9704768abd94967e0066b24',
+      offerMappings: [{ pageSlug: 'lords-of-the-fallen-ii-58d924', pageType: 'productHome' }],
+    }),
+  );
+
+  assert.equal(
+    game.storeUrl,
+    'https://store.epicgames.com/en-US/p/lords-of-the-fallen-ii-58d924',
+  );
+});
+
+test('normalizeOffer falls back to store search for id-like slugs', () => {
+  const game = normalizeOffer(
+    sampleOffer({
+      productSlug: null,
+      urlSlug: 'aa4ba301a9704768abd94967e0066b24',
+      offerMappings: [],
+    }),
+  );
+
+  assert.match(game.storeUrl, /^https:\/\/store\.epicgames\.com\/en-US\/browse\?q=/);
+});
+
 test('normalizeOffer reports unknown when tags are absent', () => {
   const game = normalizeOffer(sampleOffer({ tags: undefined, productSlug: null }));
 

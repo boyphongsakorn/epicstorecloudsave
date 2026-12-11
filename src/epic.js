@@ -174,6 +174,28 @@ function sizedImage(url, width, height) {
   return parsed.toString();
 }
 
+function usableStoreSlug(value) {
+  const slug = String(value ?? '').trim();
+  if (!slug) return null;
+  // Some offers expose their 32-char offer id as urlSlug; that is not a page.
+  if (/^[a-f0-9]{32}$/i.test(slug)) return null;
+  return slug;
+}
+
+function storeSlugFrom(raw) {
+  const mappings = Array.isArray(raw?.offerMappings) ? raw.offerMappings : [];
+  const productHome =
+    mappings.find((mapping) => mapping?.pageType === 'productHome' && usableStoreSlug(mapping.pageSlug)) ||
+    mappings.find((mapping) => usableStoreSlug(mapping?.pageSlug));
+
+  return (
+    usableStoreSlug(productHome?.pageSlug) ||
+    usableStoreSlug(raw?.productSlug) ||
+    usableStoreSlug(raw?.urlSlug) ||
+    null
+  );
+}
+
 function tagsFrom(raw) {
   if (!Array.isArray(raw?.tags)) return [];
   return raw.tags
@@ -189,7 +211,7 @@ export function normalizeOffer(raw, { locale = 'en-US' } = {}) {
   const tags = tagsFrom(raw);
   const cloudSave = detectCloudSave(tags);
   const fallbackTitle = raw.title ? String(raw.title) : 'Untitled game';
-  const slug = raw.productSlug || raw.urlSlug || null;
+  const slug = storeSlugFrom(raw);
   const storeUrl = slug
     ? `https://store.epicgames.com/${locale}/p/${encodeURIComponent(slug)}`
     : `https://store.epicgames.com/${locale}/browse?q=${encodeURIComponent(fallbackTitle)}`;
