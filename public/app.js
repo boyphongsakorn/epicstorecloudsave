@@ -178,14 +178,14 @@ function addRowSteamButton(row, game, steam) {
   const side = row.querySelector('.row-side');
   if (!side || side.querySelector('.row-steam')) return;
 
-  const link = make('a', 'row-steam');
+  const link = make('a', 'row-steam row-steam-cloud');
   link.href = steam.url || `https://store.steampowered.com/app/${steam.appId}/`;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  link.title = 'Steam Cloud supported — Steam better as this, buy on Steam';
+  link.title = 'Cloud saves on Steam — Steam better as this, buy on Steam';
   link.setAttribute(
     'aria-label',
-    `Steam Cloud supported for ${game.title}. Steam better as this, buy on Steam.`,
+    `Cloud saves on Steam for ${game.title}. Steam better as this, buy on Steam.`,
   );
 
   const logo = make('img');
@@ -194,9 +194,20 @@ function addRowSteamButton(row, game, steam) {
   logo.width = 10;
   logo.height = 10;
 
-  link.append(logo, make('span', '', 'Steam'));
+  link.append(logo, make('span', '', 'Cloud saves on Steam'));
   link.addEventListener('click', (event) => event.stopPropagation());
-  side.append(link);
+
+  const badge = side.querySelector('.cloud-badge');
+  if (badge) side.replaceChild(link, badge);
+  else side.prepend(link);
+
+  const openButton = row.querySelector('.row-open');
+  if (openButton) {
+    openButton.setAttribute(
+      'aria-label',
+      `View details for ${game.title}. Cloud saves on Steam.`,
+    );
+  }
 }
 
 async function pumpRowSteam() {
@@ -248,9 +259,6 @@ function resetRowSteamQueue() {
 
 function createRow(game, index = 0) {
   const row = make('article', 'game-row');
-  row.tabIndex = 0;
-  row.setAttribute('role', 'button');
-  row.setAttribute('aria-label', `${game.title}. ${cloudLabel(game.cloudSave)}. View details.`);
   row.style.setProperty('--i', String(index % 12));
 
   const media = make('div', 'row-media');
@@ -294,14 +302,15 @@ function createRow(game, index = 0) {
   arrow.innerHTML = ICONS.arrow;
 
   row.append(media, main, side, arrow);
-  row.addEventListener('click', () => openGame(game));
-  row.addEventListener('keydown', (event) => {
-    if (event.target.closest('a, button')) return;
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      openGame(game);
-    }
-  });
+
+  const openButton = make('button', 'row-open');
+  openButton.type = 'button';
+  openButton.setAttribute(
+    'aria-label',
+    `View details for ${game.title}. ${cloudLabel(game.cloudSave)}.`,
+  );
+  openButton.addEventListener('click', () => openGame(game));
+  row.append(openButton);
 
   if (game.cloudSave !== true) {
     rowGames.set(row, game);

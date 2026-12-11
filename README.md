@@ -36,9 +36,10 @@ inside its own panel, and the page itself never scrolls.
 - Typo-tolerant suggestions while typing, plus automatic correction when a query returns nothing
   (with a “showing fuzzy matches” note).
 - A detail dialog with description, features, release date, and a link to the Epic Store page.
-- When a game has no Epic cloud save but supports **Steam Cloud**, its result row gets a compact
-  Steam button. The detail dialog shows the full “Steam better as this, buy on Steam” CTA.
-  Rows are enriched lazily with limited concurrency, so normal cloud-filtered searches stay fast.
+- When a game has no Epic cloud save but supports **Steam Cloud**, its result row shows a green
+  **“Cloud saves on Steam”** indicator linking to Steam (replacing the “No cloud saves” badge).
+  The detail dialog shows the full “Steam better as this, buy on Steam” CTA. Rows are enriched
+  lazily with limited concurrency, so normal cloud-filtered searches stay fast.
 - `/` focuses search; clearing it returns to the browse view.
 - Cover art is resized on Epic’s CDN and cached through `https://img.gs/fhcphvsghs/quality=low/`
   (`160×200` list thumbnails, `600×750` dialog art).
