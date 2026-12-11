@@ -56,10 +56,16 @@ function parseBoolean(value) {
 }
 
 /**
- * Keep suggestions that have cloud saves on Epic, or on Steam when Epic lacks
- * them. Used by autocomplete while the Cloud only filter is active.
+ * Annotate suggestions with Steam Cloud when Epic has no cloud save. With
+ * `keepAll` false (Cloud only active), suggestions with neither Epic nor Steam
+ * cloud saves are removed; with `keepAll` true they stay with their Epic badge.
  */
-export async function keepCloudSuggestions(suggestions, steam, country) {
+export async function enrichSteamSuggestions(
+  suggestions,
+  steam,
+  country,
+  { keepAll = false } = {},
+) {
   const checked = await Promise.all(
     suggestions.map(async (game) => {
       if (game.cloudSave === true) return game;
@@ -69,9 +75,9 @@ export async function keepCloudSuggestions(suggestions, steam, country) {
           return { ...game, cloudSaveOnSteam: true, steamUrl: info.url };
         }
       } catch {
-        // Drop the suggestion when Steam cannot confirm a cloud save.
+        // Keep the game unannotated when Steam is unavailable, if allowed.
       }
-      return null;
+      return keepAll ? game : null;
     }),
   );
 
@@ -145,9 +151,9 @@ export function createApiRouter({ epic = createEpicClient(), steam = createSteam
     try {
       const { query, country, locale, cloudOnly } = searchParamsFrom(req);
       const result = await epic.autocompleteGames({ query, country, locale, limit: 6 });
-      const suggestions = cloudOnly
-        ? await keepCloudSuggestions(result.suggestions, steam, country)
-        : result.suggestions;
+      const suggestions = await enrichSteamSuggestions(result.suggestions, steam, country, {
+        keepAll: !cloudOnly,
+      });
 
       sendJson(
         res,

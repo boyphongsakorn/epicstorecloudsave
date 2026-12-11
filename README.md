@@ -34,8 +34,9 @@ inside its own panel, and the page itself never scrolls.
   **Cloud saves / No cloud saves / Unknown** badge.
 - Cloud-saves-only filter and region selector for pricing.
 - Typo-tolerant suggestions while typing, plus automatic correction when a query returns nothing
-  (with a “showing fuzzy matches” note). With **Cloud only** active, suggestions are filtered to
-  games with Epic cloud saves or Steam Cloud saves, and Steam-only matches are labelled green.
+  (with a “showing fuzzy matches” note). Steam-only suggestions are always labelled green
+  “Cloud saves on Steam”; with **Cloud only** active, games with no cloud saves on either service
+  are also filtered out.
 - A detail dialog with description, features, release date, and a link to the Epic Store page.
 - When a game has no Epic cloud save but supports **Steam Cloud**, its result row shows a green
   **“Cloud saves on Steam”** indicator linking to Steam (replacing the “No cloud saves” badge).

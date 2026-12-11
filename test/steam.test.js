@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { keepCloudSuggestions } from '../src/api.js';
+import { enrichSteamSuggestions } from '../src/api.js';
 import { chooseSteamApp, createSteamClient } from '../src/steam.js';
 
 function jsonResponse(body, status = 200) {
@@ -61,9 +61,8 @@ test('chooseSteamApp ignores soundtracks and unrelated apps', () => {
   assert.equal(chooseSteamApp([{ id: 3, name: 'Supraland', type: 'app' }], 'Zelda'), null);
 });
 
-test('keepCloudSuggestions keeps Epic cloud and Steam-only cloud games', async () => {
-  const lookedUp = [];
-  const steam = {
+function suggestionSteamClient(lookedUp) {
+  return {
     async lookupGame({ title }) {
       lookedUp.push(title);
       return {
@@ -75,14 +74,17 @@ test('keepCloudSuggestions keeps Epic cloud and Steam-only cloud games', async (
       };
     },
   };
+}
 
-  const suggestions = [
-    { id: '1', title: 'Epic Cloud', cloudSave: true },
-    { id: '2', title: 'Steam Only', cloudSave: false },
-    { id: '3', title: 'No Cloud', cloudSave: false },
-  ];
+const suggestions = [
+  { id: '1', title: 'Epic Cloud', cloudSave: true },
+  { id: '2', title: 'Steam Only', cloudSave: false },
+  { id: '3', title: 'No Cloud', cloudSave: false },
+];
 
-  const kept = await keepCloudSuggestions(suggestions, steam, 'US');
+test('enrichSteamSuggestions keeps only cloud games when filtering', async () => {
+  const lookedUp = [];
+  const kept = await enrichSteamSuggestions(suggestions, suggestionSteamClient(lookedUp), 'US');
 
   assert.equal(kept.length, 2);
   assert.equal(kept[0].title, 'Epic Cloud');
@@ -90,6 +92,19 @@ test('keepCloudSuggestions keeps Epic cloud and Steam-only cloud games', async (
   assert.equal(kept[1].cloudSaveOnSteam, true);
   assert.equal(lookedUp.includes('Epic Cloud'), false);
   assert.equal(lookedUp.length, 2);
+});
+
+test('enrichSteamSuggestions annotates but keeps all games when Cloud only is off', async () => {
+  const lookedUp = [];
+  const kept = await enrichSteamSuggestions(suggestions, suggestionSteamClient(lookedUp), 'US', {
+    keepAll: true,
+  });
+
+  assert.equal(kept.length, 3);
+  assert.equal(kept[1].title, 'Steam Only');
+  assert.equal(kept[1].cloudSaveOnSteam, true);
+  assert.equal(kept[2].title, 'No Cloud');
+  assert.equal(kept[2].cloudSaveOnSteam, undefined);
 });
 
 test('lookupGame checks the Steam Cloud category', async () => {
