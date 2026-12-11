@@ -1,0 +1,695 @@
+const CLOUD_TAG_ID = '21894';
+
+// Resolve assets/API against the URL this module was loaded from so the app
+// keeps working behind a reverse proxy at a subpath (e.g. /proxy/3000/).
+const APP_BASE = new URL('./', import.meta.url);
+const apiUrl = (path) => new URL(path, APP_BASE);
+
+const ICONS = {
+  cloud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="m9.5 14 2 2 3.5-4"/></svg>`,
+  noCloud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="m9 12 6 6M15 12l-6 6"/></svg>`,
+  unknown: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="M12 12.4v.2M12 15.5v.1"/></svg>`,
+  empty: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>`,
+  error: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>`,
+  external: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>`,
+};
+
+const els = {
+  form: document.querySelector('#search-form'),
+  input: document.querySelector('#search-input'),
+  clear: document.querySelector('#clear-search'),
+  cloudOnly: document.querySelector('#cloud-only'),
+  region: document.querySelector('#region'),
+  results: document.querySelector('#results'),
+  meta: document.querySelector('#results-meta'),
+  heading: document.querySelector('#results-heading'),
+  state: document.querySelector('#state'),
+  loadMoreWrap: document.querySelector('#load-more-wrap'),
+  loadMore: document.querySelector('#load-more'),
+  dialog: document.querySelector('#game-dialog'),
+  dialogBody: document.querySelector('#dialog-body'),
+  dialogClose: document.querySelector('#dialog-close'),
+  suggestions: document.querySelector('.suggestions'),
+};
+
+const state = {
+  query: '',
+  page: 1,
+  total: 0,
+  offers: [],
+  hasMore: false,
+  cloudOnly: false,
+  country: 'US',
+  loading: false,
+  controller: null,
+};
+
+class HttpError extends Error {
+  constructor(message, status, retryAfter = null) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
+function make(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function validImage(url) {
+  return typeof url === 'string' && /^https:\/\//.test(url) ? url : null;
+}
+
+function cloudLabel(cloudSave) {
+  if (cloudSave === true) return 'Cloud saves';
+  if (cloudSave === false) return 'No cloud saves';
+  return 'Cloud saves unknown';
+}
+
+function shortCloudLabel(cloudSave) {
+  if (cloudSave === true) return 'Cloud';
+  if (cloudSave === false) return 'No cloud';
+  return 'Unknown';
+}
+
+function createCloudBadge(cloudSave) {
+  const kind = cloudSave === true ? 'yes' : cloudSave === false ? 'no' : 'unknown';
+  const badge = make('span', `cloud-badge ${kind}`);
+  badge.innerHTML = ICONS[kind === 'yes' ? 'cloud' : kind === 'no' ? 'noCloud' : 'unknown'];
+
+  const long = make('span', 'badge-long', cloudLabel(cloudSave));
+  const short = make('span', 'badge-short', shortCloudLabel(cloudSave));
+  badge.append(long, short);
+  badge.setAttribute('title', cloudLabel(cloudSave));
+  return badge;
+}
+
+function formatCurrency(value, currency) {
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(value);
+  } catch {
+    return `${value.toFixed(2)} ${currency}`;
+  }
+}
+
+function formatPrice(price) {
+  if (!price) return null;
+  if (price.final === 0) return { text: 'Free' };
+
+  return {
+    text: formatCurrency(price.final, price.currency),
+    original:
+      price.discountPercent > 0 && price.original > price.final
+        ? formatCurrency(price.original, price.currency)
+        : null,
+    discount: price.discountPercent > 0 ? price.discountPercent : null,
+  };
+}
+
+function createPrice(price) {
+  const formatted = formatPrice(price);
+  if (!formatted) return null;
+
+  const wrap = make('span', 'price', formatted.text);
+  if (formatted.original) {
+    wrap.append(make('span', 'original', formatted.original));
+    wrap.append(make('span', 'discount', `-${Math.round(formatted.discount)}%`));
+  }
+  return wrap;
+}
+
+function humanizeOfferType(type) {
+  if (!type || type === 'BASE_GAME') return null;
+  return type
+    .toLowerCase()
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+function createCard(game) {
+  const card = make('article', 'game-card');
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `${game.title}. ${cloudLabel(game.cloudSave)}. View details.`);
+
+  const media = make('div', 'card-media');
+  const imageUrl = validImage(game.image);
+  if (imageUrl) {
+    const img = make('img');
+    img.src = imageUrl;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+    img.addEventListener('error', () => img.remove());
+    media.append(img);
+  }
+  media.append(createCloudBadge(game.cloudSave));
+
+  const offerKind = humanizeOfferType(game.offerType);
+  if (offerKind) media.append(make('span', 'offer-kind', offerKind));
+
+  const body = make('div', 'card-body');
+  body.append(make('h3', 'card-title', game.title));
+
+  const studio = game.developer || game.publisher;
+  if (studio) body.append(make('p', 'card-studio', studio));
+
+  const foot = make('div', 'card-foot');
+  const price = createPrice(game.price);
+  if (price) foot.append(price);
+  else foot.append(make('span', 'price', ''));
+
+  body.append(foot);
+
+  const tags = game.tags
+    .filter((tag) => tag.id !== CLOUD_TAG_ID && tag.name.toLowerCase() !== 'cloud saves')
+    .slice(0, 3);
+  if (tags.length) {
+    const tagRow = make('div', 'card-tags');
+    for (const tag of tags) tagRow.append(make('span', 'tag', tag.name));
+    body.append(tagRow);
+  }
+
+  card.append(media, body);
+  card.addEventListener('click', () => openGame(game));
+  card.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openGame(game);
+    }
+  });
+
+  return card;
+}
+
+function showSkeletons(count = 8) {
+  const fragment = document.createDocumentFragment();
+  for (let i = 0; i < count; i += 1) {
+    const card = make('div', 'skeleton-card');
+    card.append(make('div', 'skeleton-media'));
+    const lines = make('div', 'skeleton-lines');
+    lines.append(make('div', 'skeleton-line'), make('div', 'skeleton-line'));
+    card.append(lines);
+    fragment.append(card);
+  }
+  els.results.replaceChildren(fragment);
+  els.state.hidden = true;
+}
+
+function clearState() {
+  els.state.hidden = true;
+  els.state.replaceChildren();
+}
+
+function showState({ icon = 'empty', title, message, actionLabel, onAction }) {
+  els.state.replaceChildren();
+  const iconEl = make('div', 'state-icon');
+  iconEl.innerHTML = ICONS[icon] || ICONS.empty;
+
+  const heading = make('h3', '', title);
+  const copy = make('p', '', message);
+
+  els.state.append(iconEl, heading, copy);
+
+  if (actionLabel && onAction) {
+    const action = make('button', 'state-action', actionLabel);
+    action.type = 'button';
+    action.addEventListener('click', onAction);
+    els.state.append(action);
+  }
+
+  els.state.hidden = false;
+}
+
+function initialMessage() {
+  els.results.replaceChildren();
+  els.meta.textContent = '';
+  els.heading.textContent = 'Search results';
+  els.loadMoreWrap.hidden = true;
+  showState({
+    title: 'Search the Epic Games Store',
+    message:
+      'Type at least two characters to find a game, then check its Cloud Saves tag. Try one of the examples above.',
+  });
+}
+
+function updateMeta() {
+  if (!state.query) {
+    els.meta.textContent = '';
+    return;
+  }
+
+  const noun = state.total === 1 ? 'game' : 'games';
+  let text = `${state.total.toLocaleString()} ${noun} found`;
+  if (state.offers.length > 0 && state.offers.length < state.total) {
+    text += ` · showing ${state.offers.length}`;
+  }
+  if (state.cloudOnly) text += ' · cloud saves only';
+  els.meta.textContent = text;
+}
+
+function renderFirstPage() {
+  els.results.replaceChildren(...state.offers.map(createCard));
+  updateMeta();
+
+  if (state.offers.length === 0) {
+    showState({
+      title: 'No games matched',
+      message: state.cloudOnly
+        ? 'No cloud-save games matched that title. Try turning off the filter or using a different spelling.'
+        : 'Try a shorter title or a different spelling. The store search matches game names, not genres.',
+      actionLabel: state.cloudOnly ? 'Turn off cloud filter' : null,
+      onAction: state.cloudOnly
+        ? () => {
+            els.cloudOnly.checked = false;
+            state.cloudOnly = false;
+            persistPreferences();
+            runSearch({ query: state.query });
+          }
+        : null,
+    });
+  } else {
+    clearState();
+  }
+
+  els.loadMoreWrap.hidden = !state.hasMore;
+}
+
+function renderAppended(previousCount) {
+  const fragment = document.createDocumentFragment();
+  for (const game of state.offers.slice(previousCount)) {
+    fragment.append(createCard(game));
+  }
+  els.results.append(fragment);
+  updateMeta();
+  els.loadMoreWrap.hidden = !state.hasMore;
+  clearState();
+}
+
+function updateUrl() {
+  const url = new URL(APP_BASE);
+  if (state.query) url.searchParams.set('q', state.query);
+  if (state.country !== 'US') url.searchParams.set('region', state.country);
+  if (state.cloudOnly) url.searchParams.set('cloud', '1');
+  const next = `${url.pathname}${url.search}`;
+  if (next !== `${location.pathname}${location.search}`) {
+    history.replaceState(null, '', next);
+  }
+}
+
+function persistPreferences() {
+  try {
+    localStorage.setItem('ecsf-region', state.country);
+    localStorage.setItem('ecsf-cloud-only', state.cloudOnly ? '1' : '0');
+  } catch {
+    // Storage can be unavailable in private contexts; preferences are optional.
+  }
+}
+
+async function runSearch({ query = state.query, page = 1, append = false } = {}) {
+  const q = String(query ?? '').trim();
+  if (q.length < 2) {
+    initialMessage();
+    return;
+  }
+
+  state.controller?.abort();
+  const controller = new AbortController();
+  state.controller = controller;
+  state.loading = true;
+  state.query = q;
+  els.input.value = q;
+  els.clear.hidden = false;
+
+  if (append) {
+    els.loadMore.disabled = true;
+    els.loadMore.textContent = 'Loading…';
+  } else {
+    state.page = 1;
+    state.offers = [];
+    state.total = 0;
+    state.hasMore = false;
+    els.loadMoreWrap.hidden = true;
+    els.heading.textContent = `Results for “${q}”`;
+    showSkeletons();
+  }
+
+  const params = new URLSearchParams({
+    q,
+    page: String(page),
+    country: state.country,
+    cloudOnly: state.cloudOnly ? '1' : '0',
+  });
+
+  try {
+    const response = await fetch(apiUrl(`api/search?${params}`), { signal: controller.signal });
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new HttpError(
+        data.error?.message || 'The search could not be completed.',
+        response.status,
+        data.error?.retryAfter ?? null,
+      );
+    }
+
+    if (controller.signal.aborted) return;
+
+    const previousCount = state.offers.length;
+    state.page = data.page ?? page;
+    state.total = data.total ?? 0;
+    state.hasMore = Boolean(data.hasMore);
+    state.offers = append ? state.offers.concat(data.offers ?? []) : (data.offers ?? []);
+
+    if (append) renderAppended(previousCount);
+    else renderFirstPage();
+
+    updateUrl();
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+
+    clearState();
+    if (!append) {
+      els.results.replaceChildren();
+      els.meta.textContent = '';
+    }
+
+    const retryMessage =
+      error instanceof HttpError && error.retryAfter
+        ? ` Try again in ${error.retryAfter} seconds.`
+        : '';
+
+    showState({
+      icon: 'error',
+      title: error.status === 429 ? 'Slow down a moment' : 'Something went wrong',
+      message: `${error.message || 'The search could not be completed.'}${retryMessage}`,
+      actionLabel: 'Try again',
+      onAction: () => runSearch({ query: q, page, append: append && state.offers.length > 0 }),
+    });
+  } finally {
+    if (state.controller === controller) {
+      state.loading = false;
+      state.controller = null;
+      els.loadMore.disabled = false;
+      els.loadMore.textContent = 'Load more games';
+    }
+  }
+}
+
+function htmlToText(html) {
+  if (!html) return '';
+  const spaced = String(html)
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, '\n');
+  const doc = new DOMParser().parseFromString(spaced, 'text/html');
+  return (doc.body.textContent || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function formatDate(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  }).format(date);
+}
+
+function metaRow(label, value) {
+  const wrap = make('div');
+  wrap.append(make('dt', '', label), make('dd', '', value));
+  return wrap;
+}
+
+function renderDialog(game) {
+  const layout = make('div', 'dialog-layout');
+
+  const media = make('div', 'dialog-media');
+  const imageUrl = validImage(game.image);
+  if (imageUrl) {
+    const img = make('img');
+    img.src = imageUrl;
+    img.alt = `${game.title} cover art`;
+    img.referrerPolicy = 'no-referrer';
+    media.append(img);
+  }
+  layout.append(media);
+
+  const content = make('div', 'dialog-content');
+  content.append(createCloudBadge(game.cloudSave));
+  const dialogTitle = make('h2', 'dialog-title', game.title);
+  dialogTitle.id = 'dialog-title';
+  content.append(dialogTitle);
+
+  const studio = [game.developer, game.publisher].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i);
+  if (studio.length) content.append(make('p', 'dialog-studio', studio.join(' · ')));
+
+  const descriptionText = htmlToText(game.longDescription || game.description);
+  if (descriptionText) {
+    const description = make('p', 'dialog-description', descriptionText);
+    if (descriptionText.length > 700) {
+      description.classList.add('clamped');
+      const toggle = make('button', 'state-action', 'Read more');
+      toggle.type = 'button';
+      toggle.style.marginTop = '14px';
+      toggle.addEventListener('click', () => {
+        const clamped = description.classList.toggle('clamped');
+        toggle.textContent = clamped ? 'Read more' : 'Show less';
+      });
+      content.append(description, toggle);
+    } else {
+      content.append(description);
+    }
+  }
+
+  const meta = make('dl', 'dialog-meta');
+  const released = formatDate(game.releaseDate);
+  if (released) meta.append(metaRow('Released', released));
+
+  const price = formatPrice(game.price);
+  if (price) meta.append(metaRow('Price', price.text));
+
+  if (game.developer) meta.append(metaRow('Developer', game.developer));
+  if (game.publisher) meta.append(metaRow('Publisher', game.publisher));
+  if (meta.childElementCount) content.append(meta);
+
+  const tagNames = new Set();
+  const tagRow = make('div', 'dialog-tags');
+  const allTags = [
+    ...(game.tags || []),
+    ...(game.epicFeatures || []).map((name) => ({ name })),
+    ...(game.features || []).map((name) => ({ name })),
+  ];
+  for (const tag of allTags) {
+    const name = String(tag.name || '').trim();
+    const key = name.toLowerCase();
+    if (!name || tagNames.has(key)) continue;
+    tagNames.add(key);
+    const isCloud = tag.id === CLOUD_TAG_ID || key === 'cloud saves';
+    tagRow.append(make('span', `tag${isCloud ? ' cloud' : ''}`, name));
+  }
+  if (tagRow.childElementCount) content.append(tagRow);
+
+  const actions = make('div', 'dialog-actions');
+  const link = make('a', 'epic-link');
+  link.href = game.storeUrl || `https://store.epicgames.com/en-US/browse?q=${encodeURIComponent(game.title)}`;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.innerHTML = `${ICONS.external}<span>View on Epic Games Store</span>`;
+  actions.append(link);
+  content.append(actions);
+
+  const sourceNote =
+    game.cloudSaveSource === 'features'
+      ? 'Cloud save status comes from Epic’s store feature list.'
+      : 'Cloud save status comes from Epic’s “Cloud Saves” store tag.';
+  content.append(
+    make(
+      'p',
+      'dialog-note',
+      `${sourceNote} A missing tag means the feature is not advertised on the store page — the game may still sync saves through its own service.`,
+    ),
+  );
+
+  layout.append(content);
+  els.dialogBody.replaceChildren(layout);
+}
+
+function renderDialogError(message, game) {
+  const wrap = make('div', 'dialog-error');
+  const title = make('h2', 'dialog-title', 'Could not load details');
+  title.id = 'dialog-title';
+  wrap.append(title);
+  wrap.append(make('p', '', message));
+  const retry = make('button', 'state-action', 'Try again');
+  retry.type = 'button';
+  retry.addEventListener('click', () => openGame(game));
+  wrap.append(retry);
+  els.dialogBody.replaceChildren(wrap);
+}
+
+let dialogController = null;
+
+async function openGame(game) {
+  els.dialogBody.replaceChildren();
+  const loading = make('div', 'dialog-loading');
+  loading.innerHTML = '<div class="spinner"></div><p>Checking Epic’s catalog…</p>';
+  els.dialogBody.append(loading);
+
+  if (!els.dialog.open) els.dialog.showModal();
+  document.body.classList.add('dialog-open');
+
+  dialogController?.abort();
+  const controller = new AbortController();
+  dialogController = controller;
+
+  try {
+    const response = await fetch(apiUrl(`api/games/${game.id}`), { signal: controller.signal });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new HttpError(data.error?.message || 'Details are unavailable.', response.status);
+    }
+    if (controller.signal.aborted) return;
+    renderDialog(data.game);
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    renderDialogError(error.message || 'Details are unavailable.', game);
+  }
+}
+
+function closeDialog() {
+  els.dialog.close();
+}
+
+function resetSearch() {
+  state.controller?.abort();
+  state.controller = null;
+  state.loading = false;
+  state.query = '';
+  state.page = 1;
+  state.total = 0;
+  state.offers = [];
+  state.hasMore = false;
+  els.input.value = '';
+  els.clear.hidden = true;
+  updateUrl();
+  initialMessage();
+}
+
+let inputTimer;
+
+els.form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  clearTimeout(inputTimer);
+  const q = els.input.value.trim();
+  if (q.length >= 2) runSearch({ query: q });
+});
+
+els.input.addEventListener('input', () => {
+  const q = els.input.value.trim();
+  els.clear.hidden = !els.input.value;
+
+  clearTimeout(inputTimer);
+  if (q.length >= 2) {
+    inputTimer = setTimeout(() => {
+      if (els.input.value.trim() === q && q !== state.query) runSearch({ query: q });
+    }, 450);
+  } else if (!q) {
+    inputTimer = setTimeout(resetSearch, 250);
+  }
+});
+
+els.clear.addEventListener('click', () => {
+  clearTimeout(inputTimer);
+  els.input.value = '';
+  els.clear.hidden = true;
+  els.input.focus();
+  resetSearch();
+});
+
+els.cloudOnly.addEventListener('change', () => {
+  state.cloudOnly = els.cloudOnly.checked;
+  persistPreferences();
+  if (state.query) {
+    state.offers = [];
+    runSearch({ query: state.query });
+  } else {
+    updateUrl();
+  }
+});
+
+els.region.addEventListener('change', () => {
+  state.country = els.region.value;
+  persistPreferences();
+  if (state.query) {
+    state.offers = [];
+    runSearch({ query: state.query });
+  } else {
+    updateUrl();
+  }
+});
+
+els.loadMore.addEventListener('click', () => {
+  if (!state.loading && state.hasMore) {
+    runSearch({ query: state.query, page: state.page + 1, append: true });
+  }
+});
+
+els.suggestions.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-query]');
+  if (!button) return;
+  const q = button.dataset.query;
+  els.input.value = q;
+  els.clear.hidden = false;
+  clearTimeout(inputTimer);
+  runSearch({ query: q });
+});
+
+els.dialogClose.addEventListener('click', closeDialog);
+els.dialog.addEventListener('click', (event) => {
+  if (event.target === els.dialog) closeDialog();
+});
+els.dialog.addEventListener('close', () => {
+  document.body.classList.remove('dialog-open');
+  dialogController?.abort();
+  dialogController = null;
+});
+
+function init() {
+  const params = new URLSearchParams(location.search);
+  let savedRegion = null;
+  let savedCloud = null;
+  try {
+    savedRegion = localStorage.getItem('ecsf-region');
+    savedCloud = localStorage.getItem('ecsf-cloud-only');
+  } catch {
+    // Ignore unavailable storage.
+  }
+
+  const region = (params.get('region') || savedRegion || 'US').toUpperCase();
+  if ([...els.region.options].some((option) => option.value === region)) {
+    state.country = region;
+  }
+  els.region.value = state.country;
+
+  state.cloudOnly = params.get('cloud') === '1' || savedCloud === '1';
+  els.cloudOnly.checked = state.cloudOnly;
+
+  const query = (params.get('q') || '').trim();
+  if (query.length >= 2) {
+    els.input.value = query;
+    els.clear.hidden = false;
+    runSearch({ query });
+  } else {
+    initialMessage();
+  }
+}
+
+init();

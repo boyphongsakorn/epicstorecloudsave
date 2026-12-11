@@ -1,0 +1,16 @@
+{
+  "name": "epic-cloud-save-finder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Search the Epic Games Store and see which games support cloud saves.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test",
+    "check": "node --check server.js && node --check src/epic.js && node --check public/app.js"
+  }
+}
