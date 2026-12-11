@@ -3,44 +3,29 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#080812" />
+    <meta name="theme-color" content="#070a10" />
     <meta
       name="description"
       content="Search the Epic Games Store and instantly see which games support cloud saves."
     />
     <title>Cloud Save Finder — Epic Games Store</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@300;400;500;600;700&amp;family=Russo+One&amp;display=swap"
-      rel="stylesheet"
-    />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="./" aria-label="Cloud Save Finder home">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z" />
-            <path d="m9.5 14 2 2 3.5-4" />
-          </svg>
-        </span>
-        <span class="brand-text">Cloud Save <strong>Finder</strong></span>
-      </a>
-      <span class="header-note">Epic Games Store</span>
-    </header>
+    <a class="skip-link" href="#search-input">Skip to search</a>
 
-    <main>
-      <section class="hero">
-        <div class="hero-glow" aria-hidden="true"></div>
-        <p class="eyebrow">EGS // Cloud Save Index</p>
-        <h1>Find a game.<br /><span>Know your saves.</span></h1>
-        <p class="hero-copy">
-          Search the Epic Games Store catalog and instantly see whether a game advertises
-          <strong>Cloud Saves</strong> — no launcher required.
-        </p>
+    <div class="app">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Cloud Save Finder home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z" />
+              <path d="m9.5 14 2 2 3.5-4" />
+            </svg>
+          </span>
+          <span class="brand-text">Cloud Save <strong>Finder</strong></span>
+        </a>
 
         <form id="search-form" class="search-form" role="search" autocomplete="off">
           <label class="sr-only" for="search-input">Search Epic Games Store games</label>
@@ -53,12 +38,11 @@
               id="search-input"
               name="q"
               type="search"
-              placeholder="Search games, e.g. Alan Wake 2"
+              placeholder="Search games"
               minlength="2"
               maxlength="100"
               enterkeyhint="search"
               spellcheck="false"
-              autofocus
             />
             <button id="clear-search" class="clear-search" type="button" aria-label="Clear search" hidden>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -69,66 +53,106 @@
           <button class="search-button" type="submit">Search</button>
         </form>
 
-        <div class="filters">
+        <div class="topbar-actions">
           <label class="switch">
-            <input id="cloud-only" type="checkbox" />
+            <input id="cloud-only" type="checkbox" aria-label="Cloud saves only" checked />
             <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-            <span class="switch-label">Cloud saves only</span>
+            <span class="switch-label">Cloud only</span>
           </label>
 
           <label class="region-select">
-            <span>Region</span>
+            <span class="sr-only">Store region</span>
             <select id="region" aria-label="Store region">
-              <option value="US">United States (USD)</option>
-              <option value="GB">United Kingdom (GBP)</option>
-              <option value="DE">Germany (EUR)</option>
-              <option value="FR">France (EUR)</option>
-              <option value="ES">Spain (EUR)</option>
-              <option value="IT">Italy (EUR)</option>
-              <option value="CA">Canada (CAD)</option>
-              <option value="AU">Australia (AUD)</option>
-              <option value="JP">Japan (JPY)</option>
-              <option value="KR">South Korea (KRW)</option>
-              <option value="BR">Brazil (BRL)</option>
-              <option value="MX">Mexico (MXN)</option>
-              <option value="TH">Thailand (THB)</option>
-              <option value="IN">India (INR)</option>
+              <option value="US">US · USD</option>
+              <option value="GB">GB · GBP</option>
+              <option value="DE">DE · EUR</option>
+              <option value="FR">FR · EUR</option>
+              <option value="ES">ES · EUR</option>
+              <option value="IT">IT · EUR</option>
+              <option value="CA">CA · CAD</option>
+              <option value="AU">AU · AUD</option>
+              <option value="JP">JP · JPY</option>
+              <option value="KR">KR · KRW</option>
+              <option value="BR">BR · BRL</option>
+              <option value="MX">MX · MXN</option>
+              <option value="TH">TH · THB</option>
+              <option value="IN">IN · INR</option>
             </select>
           </label>
         </div>
+      </header>
 
-        <div class="suggestions" aria-label="Example searches">
-          <span>Try</span>
-          <button type="button" data-query="Hades II">Hades II</button>
-          <button type="button" data-query="Alan Wake 2">Alan Wake 2</button>
-          <button type="button" data-query="Control">Control</button>
-          <button type="button" data-query="Death Stranding">Death Stranding</button>
-        </div>
-      </section>
+      <main class="workspace">
+        <aside class="sidebar" aria-label="Search help">
+          <div class="side-intro">
+            <p class="eyebrow">Cloud save index</p>
+            <h1>Know your saves <span>before you buy.</span></h1>
+            <p class="side-copy">
+              Search the Epic Games Store and see which games advertise cloud saves.
+              Browse recent releases or filter the catalog to cloud-enabled titles.
+            </p>
+          </div>
 
-      <section class="results-section" aria-labelledby="results-heading">
-        <div class="results-head">
-          <h2 id="results-heading">Search results</h2>
-          <p id="results-meta" class="results-meta" aria-live="polite"></p>
-        </div>
+          <section class="side-section">
+            <h2 class="side-title">Quick search</h2>
+            <div class="suggestions">
+              <button type="button" data-query="Hades II">Hades II</button>
+              <button type="button" data-query="Alan Wake 2">Alan Wake 2</button>
+              <button type="button" data-query="Control">Control</button>
+              <button type="button" data-query="Death Stranding">Death Stranding</button>
+              <button type="button" data-query="God of War">God of War</button>
+            </div>
+          </section>
 
-        <div id="results" class="game-grid" aria-live="polite"></div>
+          <section class="side-section">
+            <h2 class="side-title">Status key</h2>
+            <ul class="key-list">
+              <li>
+                <span class="key-badge yes" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="m9.5 14 2 2 3.5-4"/></svg>
+                </span>
+                <span><strong>Cloud saves</strong><small>Listed on the store page</small></span>
+              </li>
+              <li>
+                <span class="key-badge no" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="m9 12 6 6M15 12l-6 6"/></svg>
+                </span>
+                <span><strong>No cloud saves</strong><small>Not advertised by the developer</small></span>
+              </li>
+              <li>
+                <span class="key-badge unknown" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="M12 12.4v.2M12 15.5v.1"/></svg>
+                </span>
+                <span><strong>Unknown</strong><small>Missing store feature data</small></span>
+              </li>
+            </ul>
+          </section>
 
-        <div id="state" class="state" aria-live="polite" hidden></div>
+          <p class="side-note">
+            Cloud status uses Epic’s “Cloud Saves” store tag — missing means unadvertised,
+            not impossible.
+          </p>
+        </aside>
 
-        <div id="load-more-wrap" class="load-more-wrap" hidden>
-          <button id="load-more" class="load-more" type="button">Load more games</button>
-        </div>
-      </section>
-    </main>
+        <section class="results-panel" aria-labelledby="results-heading">
+          <div class="results-toolbar">
+            <div class="results-title">
+              <h2 id="results-heading">Recent cloud-save games</h2>
+              <p id="results-meta" class="results-meta" aria-live="polite"></p>
+            </div>
+            <p class="results-hint">Select a game for details</p>
+          </div>
 
-    <footer class="site-footer">
-      <p>
-        Cloud save status is derived from Epic's <strong>“Cloud Saves”</strong> store feature tag.
-        If a developer does not advertise the feature, a game may still sync saves through its own service.
-      </p>
-      <p>Game data from the public Epic Games Store catalog via EGData. Not affiliated with Epic Games.</p>
-    </footer>
+          <div id="results-scroll" class="results-scroll">
+            <div id="results" class="results-list" aria-busy="true"></div>
+            <div id="state" class="state" aria-live="polite" hidden></div>
+            <div id="load-more-wrap" class="load-more-wrap" hidden>
+              <button id="load-more" class="load-more" type="button">Load more games</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
 
     <dialog id="game-dialog" class="game-dialog" aria-labelledby="dialog-title">
       <div class="dialog-shell">

@@ -81,8 +81,31 @@ test('normalizeOffer extracts store details and cloud save status', () => {
   assert.equal(game.cloudSave, true);
   assert.equal(game.cloudSaveSource, 'tag');
   assert.equal(game.image, 'https://cdn.example/tall.jpg');
+  assert.equal(game.thumbnail, 'https://cdn.example/tall.jpg');
+  assert.equal(game.imageLarge, 'https://cdn.example/tall.jpg');
   assert.equal(game.storeUrl, 'https://store.epicgames.com/en-US/p/alan-wake-2');
   assert.equal(game.price.final, 37.49);
+});
+
+test('normalizeOffer adds small Epic CDN thumbnails', () => {
+  const game = normalizeOffer(
+    sampleOffer({
+      keyImages: [
+        {
+          type: 'OfferImageTall',
+          url: 'https://cdn1.epicgames.com/offer/game/cover.jpg',
+        },
+      ],
+    }),
+  );
+
+  const thumbnail = new URL(game.thumbnail);
+  const large = new URL(game.imageLarge);
+  assert.equal(thumbnail.searchParams.get('resize'), '1');
+  assert.equal(thumbnail.searchParams.get('w'), '160');
+  assert.equal(thumbnail.searchParams.get('h'), '200');
+  assert.equal(large.searchParams.get('w'), '600');
+  assert.equal(large.searchParams.get('h'), '750');
 });
 
 test('normalizeOffer reports unknown when tags are absent', () => {
@@ -121,6 +144,43 @@ test('searchGames builds the EGData query, normalizes results, and caches', asyn
   const cached = await client.searchGames({ query: 'Alan Wake 2', country: 'gb', cloudOnly: true });
   assert.equal(calls.length, 1);
   assert.equal(cached.cached, true);
+});
+
+test('browseGames returns recent games without requiring a title', async () => {
+  const calls = [];
+  const client = createEpicClient({
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return jsonResponse({ total: 40, page: 1, limit: 24, offers: [sampleOffer()] });
+    },
+  });
+
+  const result = await client.browseGames({ cloudOnly: true, country: 'gb' });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].searchParams.get('title'), null);
+  assert.equal(calls[0].searchParams.get('tags'), CLOUD_SAVE_TAG_ID);
+  assert.equal(calls[0].searchParams.get('sortBy'), 'lastModifiedDate');
+  assert.equal(calls[0].searchParams.get('sortDir'), 'desc');
+  assert.equal(calls[0].searchParams.get('offerType'), 'BASE_GAME');
+  assert.equal(calls[0].searchParams.get('country'), 'GB');
+  assert.equal(result.offers.length, 1);
+  assert.equal(result.hasMore, true);
+});
+
+test('browseGames can include non-cloud games', async () => {
+  const calls = [];
+  const client = createEpicClient({
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return jsonResponse({ total: 1, page: 1, limit: 24, offers: [sampleOffer({ tags: [] })] });
+    },
+  });
+
+  const result = await client.browseGames({ cloudOnly: false });
+
+  assert.equal(calls[0].searchParams.get('tags'), null);
+  assert.equal(result.offers[0].cloudSave, null);
 });
 
 test('searchGames validates short queries and caps pagination', async () => {

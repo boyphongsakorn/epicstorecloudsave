@@ -109,6 +109,20 @@ export function normalizePrice(price) {
   };
 }
 
+function sizedImage(url, width, height) {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (!/(^|\.)epicgames\.com$|(^|\.)unrealengine\.com$/.test(parsed.hostname)) return url;
+    parsed.searchParams.set('resize', '1');
+    parsed.searchParams.set('w', String(width));
+    parsed.searchParams.set('h', String(height));
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 function tagsFrom(raw) {
   if (!Array.isArray(raw?.tags)) return [];
   return raw.tags
@@ -128,6 +142,14 @@ export function normalizeOffer(raw, { locale = 'en-US' } = {}) {
   const storeUrl = slug
     ? `https://store.epicgames.com/${locale}/p/${encodeURIComponent(slug)}`
     : `https://store.epicgames.com/${locale}/browse?q=${encodeURIComponent(fallbackTitle)}`;
+  const image = firstImage(raw.keyImages, [
+    'OfferImageTall',
+    'Thumbnail',
+    'DieselStoreFrontTall',
+    'OfferImageWide',
+    'DieselStoreFrontWide',
+    'featuredMedia',
+  ]);
 
   return {
     id: String(raw.id ?? ''),
@@ -138,14 +160,10 @@ export function normalizeOffer(raw, { locale = 'en-US' } = {}) {
     offerType: raw.offerType || '',
     releaseDate: raw.releaseDate || raw.pcReleaseDate || null,
     price: normalizePrice(raw.price),
-    image: firstImage(raw.keyImages, [
-      'OfferImageTall',
-      'Thumbnail',
-      'DieselStoreFrontTall',
-      'OfferImageWide',
-      'DieselStoreFrontWide',
-      'featuredMedia',
-    ]),
+    image,
+    // Small list thumbnails and a 2x dialog image keep the console fast.
+    thumbnail: sizedImage(image, 160, 200),
+    imageLarge: sizedImage(image, 600, 750),
     tags,
     cloudSave,
     cloudSaveSource: cloudSave === null ? null : 'tag',
@@ -243,6 +261,40 @@ export function createEpicClient({
     return data;
   }
 
+  function safePaging(page, limit, country) {
+    return {
+      page: Math.min(10, Math.max(1, Number.parseInt(page, 10) || 1)),
+      limit: Math.min(28, Math.max(1, Number.parseInt(limit, 10) || 24)),
+      country: /^[A-Za-z]{2}$/.test(country) ? country.toUpperCase() : 'US',
+    };
+  }
+
+  async function queryCatalog(params, cacheKey) {
+    const cached = cache.get(cacheKey);
+    if (cached) return { ...cached, cached: true };
+
+    const data = await request('/search/v2/search', params);
+    const rawOffers = Array.isArray(data?.offers)
+      ? data.offers
+      : Array.isArray(data?.elements)
+        ? data.elements
+        : [];
+    const total = Number(data?.total ?? data?.paging?.count ?? rawOffers.length) || 0;
+    const offers = rawOffers.map((offer) =>
+      normalizeOffer(offer, { locale: params.locale === 'en-US' ? 'en-US' : params.locale }),
+    );
+
+    const result = {
+      offers,
+      total,
+      page: params.page,
+      limit: params.limit,
+      hasMore: params.page * params.limit < total && params.page < 10,
+    };
+    cache.set(cacheKey, result);
+    return { ...result, cached: false };
+  }
+
   async function searchGames({
     query,
     page = 1,
@@ -256,44 +308,44 @@ export function createEpicClient({
     if (title.length < 2) throw new ValidationError('Enter at least 2 characters to search');
     if (title.length > 100) throw new ValidationError('Search text must be 100 characters or fewer');
 
-    const safePage = Math.min(10, Math.max(1, Number.parseInt(page, 10) || 1));
-    const safeLimit = Math.min(28, Math.max(1, Number.parseInt(limit, 10) || 24));
-    const safeCountry = /^[A-Za-z]{2}$/.test(country) ? country.toUpperCase() : 'US';
-
+    const paging = safePaging(page, limit, country);
     const params = {
       title,
-      page: safePage,
-      limit: safeLimit,
-      country: safeCountry,
+      page: paging.page,
+      limit: paging.limit,
+      country: paging.country,
       locale,
       ...(offerType ? { offerType } : {}),
       ...(cloudOnly ? { tags: CLOUD_SAVE_TAG_ID } : {}),
     };
 
-    const cacheKey = `search:${JSON.stringify(params)}`;
-    const cached = cache.get(cacheKey);
-    if (cached) return { ...cached, cached: true };
+    return queryCatalog(params, `search:${JSON.stringify(params)}`);
+  }
 
-    const data = await request('/search/v2/search', params);
-    const rawOffers = Array.isArray(data?.offers)
-      ? data.offers
-      : Array.isArray(data?.elements)
-        ? data.elements
-        : [];
-    const total = Number(data?.total ?? data?.paging?.count ?? rawOffers.length) || 0;
-    const offers = rawOffers.map((offer) =>
-      normalizeOffer(offer, { locale: locale === 'en-US' ? 'en-US' : locale }),
-    );
-
-    const result = {
-      offers,
-      total,
-      page: safePage,
-      limit: safeLimit,
-      hasMore: safePage * safeLimit < total && safePage < 10,
+  /**
+   * Initial "no query" catalog for the one-screen app. Recent releases keep the
+   * first paint useful instead of showing an empty state.
+   */
+  async function browseGames({
+    page = 1,
+    limit = 24,
+    country = 'US',
+    locale = 'en-US',
+    cloudOnly = true,
+  } = {}) {
+    const paging = safePaging(page, limit, country);
+    const params = {
+      page: paging.page,
+      limit: paging.limit,
+      country: paging.country,
+      locale,
+      offerType: 'BASE_GAME',
+      sortBy: 'lastModifiedDate',
+      sortDir: 'desc',
+      ...(cloudOnly ? { tags: CLOUD_SAVE_TAG_ID } : {}),
     };
-    cache.set(cacheKey, result);
-    return { ...result, cached: false };
+
+    return queryCatalog(params, `browse:${JSON.stringify(params)}`);
   }
 
   async function getGame(id) {
@@ -358,5 +410,5 @@ export function createEpicClient({
     return { ...result, cached: false };
   }
 
-  return { searchGames, getGame, clearCache: cache.clear };
+  return { searchGames, browseGames, getGame, clearCache: cache.clear };
 }

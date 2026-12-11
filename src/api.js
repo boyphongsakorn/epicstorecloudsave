@@ -78,6 +78,7 @@ function searchParamsFrom(req) {
     country: get('country') ?? 'US',
     locale: get('locale') ?? 'en-US',
     cloudOnly: parseBoolean(get('cloudOnly')),
+    browse: parseBoolean(get('browse')),
   };
 }
 
@@ -94,14 +95,17 @@ export function createApiRouter({ epic = createEpicClient() } = {}) {
   async function search(req, res) {
     if (!allowGet(req, res)) return;
     try {
-      const { query, page, country, locale, cloudOnly } = searchParamsFrom(req);
-      const result = await epic.searchGames({ query, page, country, locale, cloudOnly });
+      const { query, page, country, locale, cloudOnly, browse } = searchParamsFrom(req);
+      const result = browse
+        ? await epic.browseGames({ page, country, locale, cloudOnly })
+        : await epic.searchGames({ query, page, country, locale, cloudOnly });
       sendJson(
         res,
         200,
         {
           ...result,
-          query: String(query).trim(),
+          query: browse ? '' : String(query).trim(),
+          browse: Boolean(browse),
           cloudSaveTag: CLOUD_SAVE_TAG_ID,
           source: 'EGData / Epic Games Store catalog',
         },

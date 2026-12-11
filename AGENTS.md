@@ -18,14 +18,17 @@
 
 ## Theme / UI
 
-- `public/styles.css` is a dark “Neon HUD” system: deep navy, violet `#7C3AED`, rose `#F43F5E`, Russo One display + Chakra Petch body (Google Fonts). Tokens live in `:root`.
+- `public/styles.css` is a one-screen “catalog console”: deep graphite, electric blue `#2563EB`, mint cloud status, amber unknown; self-hosted Space Grotesk display + DM Sans body (`public/fonts/*.woff2`). No violet. Tokens live in `:root`.
+- Layout contract: `body` never scrolls; `.app` is `100dvh`; `.workspace` is a fixed sidebar + results grid; only `.results-scroll` (and the sidebar on short screens) scrolls. Do not reintroduce a page-level hero or page scroll.
+- Initial state is a live browse (`/api/search?browse=1`) of recently updated cloud-save games, so the first screen is useful without typing.
+- Result rows are `.game-row` (not cards). They stagger via the `--i` custom property set in `app.js`; keep `animation-fill-mode: backwards`.
 - Status colors are semantic: mint = cloud saves, slate = no cloud saves, amber = unknown. Do not reuse them as decoration.
-- Result cards stagger via the `--i` custom property set in `app.js`; keep `animation-fill-mode: backwards` so the hover transform is not overridden.
-- Keep visible keyboard focus (inset rings on clipped buttons), dark-mode text contrast, and `prefers-reduced-motion` handling.
+- Keep visible keyboard focus, dark-mode text contrast, >=44px touch targets where possible, and `prefers-reduced-motion` handling.
 
 ## Data source / cloud saves
 
 - Official `store.epicgames.com/graphql` is Cloudflare-blocked for server requests. Do not switch back to it; use EGData (`https://api.egdata.app`): `/search/v2/search`, `/offers/:id`, `/offers/:id/features`.
+- Browse mode (`epic.browseGames`, `GET /api/search?browse=1`) is the same search endpoint with `tags=21894`, `offerType=BASE_GAME`, and `sortBy=lastModifiedDate&sortDir=desc`; it deliberately has no title requirement.
 - Cloud save source of truth is Epic's feature tag id `21894` (`Cloud Saves`); fall back to the tag name, then `epicFeatures` from the features endpoint. Search results already include tags, so no per-game request is needed for the list.
 - Default search is `offerType=BASE_GAME` to exclude DLC/editions/demos. Cloud filter is the `tags=21894` query param.
 - Anonymous EGData search is limited (~28 req/min). Keep the 5-minute cache; handle 429 + `Retry-After`; do not add request loops or retry storms.

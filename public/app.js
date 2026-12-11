@@ -1,6 +1,6 @@
 const CLOUD_TAG_ID = '21894';
 
-// Resolve assets/API against the URL this module was loaded from so the app
+// Resolve API calls against the URL this module was loaded from so the app
 // keeps working behind a reverse proxy at a subpath (e.g. /proxy/3000/).
 const APP_BASE = new URL('./', import.meta.url);
 const apiUrl = (path) => new URL(path, APP_BASE);
@@ -9,6 +9,7 @@ const ICONS = {
   cloud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="m9.5 14 2 2 3.5-4"/></svg>`,
   noCloud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="m9 12 6 6M15 12l-6 6"/></svg>`,
   unknown: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="M12 12.4v.2M12 15.5v.1"/></svg>`,
+  arrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`,
   empty: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>`,
   error: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>`,
   external: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>`,
@@ -21,6 +22,7 @@ const els = {
   cloudOnly: document.querySelector('#cloud-only'),
   region: document.querySelector('#region'),
   results: document.querySelector('#results'),
+  resultsScroll: document.querySelector('#results-scroll'),
   meta: document.querySelector('#results-meta'),
   heading: document.querySelector('#results-heading'),
   state: document.querySelector('#state'),
@@ -38,8 +40,9 @@ const state = {
   total: 0,
   offers: [],
   hasMore: false,
-  cloudOnly: false,
+  cloudOnly: true,
   country: 'US',
+  browse: true,
   loading: false,
   controller: null,
 };
@@ -131,15 +134,15 @@ function humanizeOfferType(type) {
     .join(' ');
 }
 
-function createCard(game, index = 0) {
-  const card = make('article', 'game-card');
-  card.tabIndex = 0;
-  card.style.setProperty('--i', String(index % 12));
-  card.setAttribute('role', 'button');
-  card.setAttribute('aria-label', `${game.title}. ${cloudLabel(game.cloudSave)}. View details.`);
+function createRow(game, index = 0) {
+  const row = make('article', 'game-row');
+  row.tabIndex = 0;
+  row.setAttribute('role', 'button');
+  row.setAttribute('aria-label', `${game.title}. ${cloudLabel(game.cloudSave)}. View details.`);
+  row.style.setProperty('--i', String(index % 12));
 
-  const media = make('div', 'card-media');
-  const imageUrl = validImage(game.image);
+  const media = make('div', 'row-media');
+  const imageUrl = validImage(game.thumbnail || game.image);
   if (imageUrl) {
     const img = make('img');
     img.src = imageUrl;
@@ -150,57 +153,59 @@ function createCard(game, index = 0) {
     img.addEventListener('error', () => img.remove());
     media.append(img);
   }
-  media.append(createCloudBadge(game.cloudSave));
 
+  const main = make('div', 'row-main');
+  const nameLine = make('div', 'row-name-line');
+  nameLine.append(make('h3', 'row-title', game.title));
   const offerKind = humanizeOfferType(game.offerType);
-  if (offerKind) media.append(make('span', 'offer-kind', offerKind));
-
-  const body = make('div', 'card-body');
-  body.append(make('h3', 'card-title', game.title));
+  if (offerKind) nameLine.append(make('span', 'row-kind', offerKind));
+  main.append(nameLine);
 
   const studio = game.developer || game.publisher;
-  if (studio) body.append(make('p', 'card-studio', studio));
-
-  const foot = make('div', 'card-foot');
-  const price = createPrice(game.price);
-  if (price) foot.append(price);
-  else foot.append(make('span', 'price', ''));
-
-  body.append(foot);
+  if (studio) main.append(make('p', 'row-studio', studio));
 
   const tags = game.tags
     .filter((tag) => tag.id !== CLOUD_TAG_ID && tag.name.toLowerCase() !== 'cloud saves')
-    .slice(0, 3);
+    .slice(0, 2);
   if (tags.length) {
-    const tagRow = make('div', 'card-tags');
+    const tagRow = make('div', 'row-tags');
     for (const tag of tags) tagRow.append(make('span', 'tag', tag.name));
-    body.append(tagRow);
+    main.append(tagRow);
   }
 
-  card.append(media, body);
-  card.addEventListener('click', () => openGame(game));
-  card.addEventListener('keydown', (event) => {
+  const side = make('div', 'row-side');
+  side.append(createCloudBadge(game.cloudSave));
+  const price = createPrice(game.price);
+  if (price) side.append(price);
+
+  const arrow = make('span', 'row-arrow');
+  arrow.innerHTML = ICONS.arrow;
+
+  row.append(media, main, side, arrow);
+  row.addEventListener('click', () => openGame(game));
+  row.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       openGame(game);
     }
   });
 
-  return card;
+  return row;
 }
 
 function showSkeletons(count = 8) {
   const fragment = document.createDocumentFragment();
   for (let i = 0; i < count; i += 1) {
-    const card = make('div', 'skeleton-card');
-    card.append(make('div', 'skeleton-media'));
-    const lines = make('div', 'skeleton-lines');
-    lines.append(make('div', 'skeleton-line'), make('div', 'skeleton-line'));
-    card.append(lines);
-    fragment.append(card);
+    const row = make('div', 'skeleton-row');
+    row.append(make('div', 'skeleton-thumb'));
+    const main = make('div', 'skeleton-main');
+    main.append(make('div', 'skeleton-line title'), make('div', 'skeleton-line short'));
+    row.append(main, make('div', 'skeleton-pill'));
+    fragment.append(row);
   }
   els.results.replaceChildren(fragment);
   els.state.hidden = true;
+  els.loadMoreWrap.hidden = true;
 }
 
 function clearState() {
@@ -215,7 +220,6 @@ function showState({ icon = 'empty', title, message, actionLabel, onAction }) {
 
   const heading = make('h3', '', title);
   const copy = make('p', '', message);
-
   els.state.append(iconEl, heading, copy);
 
   if (actionLabel && onAction) {
@@ -228,26 +232,28 @@ function showState({ icon = 'empty', title, message, actionLabel, onAction }) {
   els.state.hidden = false;
 }
 
-function initialMessage() {
-  els.results.replaceChildren();
-  els.meta.textContent = '';
-  els.heading.textContent = 'Search results';
-  els.loadMoreWrap.hidden = true;
-  showState({
-    title: 'Search the Epic Games Store',
-    message:
-      'Type at least two characters to find a game, then check its Cloud Saves tag. Try one of the examples above.',
-  });
+function updateHeading() {
+  if (state.browse) {
+    els.heading.textContent = state.cloudOnly ? 'Recent cloud-save games' : 'Recently updated games';
+  } else {
+    els.heading.textContent = `Results for “${state.query}”`;
+  }
 }
 
 function updateMeta() {
-  if (!state.query) {
-    els.meta.textContent = '';
+  const noun = state.total === 1 ? 'game' : 'games';
+  const count = state.total.toLocaleString();
+
+  if (state.browse) {
+    let text = `${count} ${state.cloudOnly ? 'cloud-save ' : ''}${noun} · recently updated`;
+    if (state.offers.length > 0 && state.offers.length < state.total) {
+      text += ` · ${state.offers.length} shown`;
+    }
+    els.meta.textContent = text;
     return;
   }
 
-  const noun = state.total === 1 ? 'game' : 'games';
-  let text = `${state.total.toLocaleString()} ${noun} found`;
+  let text = `${count} ${noun} found`;
   if (state.offers.length > 0 && state.offers.length < state.total) {
     text += ` · showing ${state.offers.length}`;
   }
@@ -256,22 +262,23 @@ function updateMeta() {
 }
 
 function renderFirstPage() {
-  els.results.replaceChildren(...state.offers.map((game, index) => createCard(game, index)));
+  els.results.replaceChildren(...state.offers.map((game, index) => createRow(game, index)));
+  updateHeading();
   updateMeta();
 
   if (state.offers.length === 0) {
     showState({
-      title: 'No games matched',
-      message: state.cloudOnly
-        ? 'No cloud-save games matched that title. Try turning off the filter or using a different spelling.'
-        : 'Try a shorter title or a different spelling. The store search matches game names, not genres.',
-      actionLabel: state.cloudOnly ? 'Turn off cloud filter' : null,
+      title: state.browse ? 'No games in this view' : 'No games matched',
+      message: state.browse
+        ? 'Try another region, or turn off the cloud filter to browse the full recent catalog.'
+        : 'Try a shorter title or a different spelling. The store search matches game names.',
+      actionLabel: state.cloudOnly ? 'Show all games' : null,
       onAction: state.cloudOnly
         ? () => {
             els.cloudOnly.checked = false;
             state.cloudOnly = false;
             persistPreferences();
-            runSearch({ query: state.query });
+            loadCatalog({ browse: state.browse, query: state.query });
           }
         : null,
     });
@@ -285,7 +292,7 @@ function renderFirstPage() {
 function renderAppended(previousCount) {
   const fragment = document.createDocumentFragment();
   state.offers.slice(previousCount).forEach((game, index) => {
-    fragment.append(createCard(game, index));
+    fragment.append(createRow(game, index));
   });
   els.results.append(fragment);
   updateMeta();
@@ -297,7 +304,7 @@ function updateUrl() {
   const url = new URL(APP_BASE);
   if (state.query) url.searchParams.set('q', state.query);
   if (state.country !== 'US') url.searchParams.set('region', state.country);
-  if (state.cloudOnly) url.searchParams.set('cloud', '1');
+  if (!state.cloudOnly) url.searchParams.set('cloud', '0');
   const next = `${url.pathname}${url.search}`;
   if (next !== `${location.pathname}${location.search}`) {
     history.replaceState(null, '', next);
@@ -313,10 +320,15 @@ function persistPreferences() {
   }
 }
 
-async function runSearch({ query = state.query, page = 1, append = false } = {}) {
+async function loadCatalog({ query = state.query, page = 1, append = false, browse = false } = {}) {
   const q = String(query ?? '').trim();
-  if (q.length < 2) {
-    initialMessage();
+
+  if (!browse && q.length < 2) {
+    if (!q) return loadCatalog({ browse: true, page: 1 });
+    showState({
+      title: 'Keep typing',
+      message: 'Enter at least two characters to search, or clear the field to browse recent games.',
+    });
     return;
   }
 
@@ -324,9 +336,10 @@ async function runSearch({ query = state.query, page = 1, append = false } = {})
   const controller = new AbortController();
   state.controller = controller;
   state.loading = true;
-  state.query = q;
-  els.input.value = q;
-  els.clear.hidden = false;
+  state.browse = browse;
+  state.query = browse ? '' : q;
+  els.input.value = browse ? '' : q;
+  els.clear.hidden = !els.input.value;
   els.results.setAttribute('aria-busy', 'true');
 
   if (append) {
@@ -338,16 +351,19 @@ async function runSearch({ query = state.query, page = 1, append = false } = {})
     state.total = 0;
     state.hasMore = false;
     els.loadMoreWrap.hidden = true;
-    els.heading.textContent = `Results for “${q}”`;
+    els.resultsScroll.scrollTop = 0;
+    els.meta.textContent = '';
     showSkeletons();
+    updateHeading();
   }
 
   const params = new URLSearchParams({
-    q,
     page: String(page),
     country: state.country,
     cloudOnly: state.cloudOnly ? '1' : '0',
   });
+  if (browse) params.set('browse', '1');
+  else params.set('q', q);
 
   try {
     const response = await fetch(apiUrl(`api/search?${params}`), { signal: controller.signal });
@@ -392,7 +408,13 @@ async function runSearch({ query = state.query, page = 1, append = false } = {})
       title: error.status === 429 ? 'Slow down a moment' : 'Something went wrong',
       message: `${error.message || 'The search could not be completed.'}${retryMessage}`,
       actionLabel: 'Try again',
-      onAction: () => runSearch({ query: q, page, append: append && state.offers.length > 0 }),
+      onAction: () =>
+        loadCatalog({
+          query: q,
+          page,
+          browse,
+          append: append && state.offers.length > 0,
+        }),
     });
   } finally {
     if (state.controller === controller) {
@@ -403,6 +425,12 @@ async function runSearch({ query = state.query, page = 1, append = false } = {})
       els.loadMore.textContent = 'Load more games';
     }
   }
+}
+
+function resetToBrowse() {
+  els.input.value = '';
+  els.clear.hidden = true;
+  loadCatalog({ browse: true, page: 1 });
 }
 
 function htmlToText(html) {
@@ -435,7 +463,7 @@ function renderDialog(game) {
   const layout = make('div', 'dialog-layout');
 
   const media = make('div', 'dialog-media');
-  const imageUrl = validImage(game.image);
+  const imageUrl = validImage(game.imageLarge || game.image);
   if (imageUrl) {
     const img = make('img');
     img.src = imageUrl;
@@ -571,29 +599,20 @@ function closeDialog() {
   els.dialog.close();
 }
 
-function resetSearch() {
-  state.controller?.abort();
-  state.controller = null;
-  state.loading = false;
-  state.query = '';
-  state.page = 1;
-  state.total = 0;
-  state.offers = [];
-  state.hasMore = false;
-  els.input.value = '';
-  els.clear.hidden = true;
-  els.results.removeAttribute('aria-busy');
-  updateUrl();
-  initialMessage();
-}
-
 let inputTimer;
 
 els.form.addEventListener('submit', (event) => {
   event.preventDefault();
   clearTimeout(inputTimer);
   const q = els.input.value.trim();
-  if (q.length >= 2) runSearch({ query: q });
+  if (q.length >= 2) loadCatalog({ query: q });
+  else if (!q) resetToBrowse();
+  else {
+    showState({
+      title: 'Keep typing',
+      message: 'Enter at least two characters to search, or clear the field to browse recent games.',
+    });
+  }
 });
 
 els.input.addEventListener('input', () => {
@@ -603,46 +622,39 @@ els.input.addEventListener('input', () => {
   clearTimeout(inputTimer);
   if (q.length >= 2) {
     inputTimer = setTimeout(() => {
-      if (els.input.value.trim() === q && q !== state.query) runSearch({ query: q });
-    }, 450);
-  } else if (!q) {
-    inputTimer = setTimeout(resetSearch, 250);
+      if (els.input.value.trim() === q && q !== state.query) loadCatalog({ query: q });
+    }, 420);
+  } else if (!q && !state.browse) {
+    inputTimer = setTimeout(resetToBrowse, 250);
   }
 });
 
 els.clear.addEventListener('click', () => {
   clearTimeout(inputTimer);
-  els.input.value = '';
-  els.clear.hidden = true;
+  resetToBrowse();
   els.input.focus();
-  resetSearch();
 });
 
 els.cloudOnly.addEventListener('change', () => {
   state.cloudOnly = els.cloudOnly.checked;
   persistPreferences();
-  if (state.query) {
-    state.offers = [];
-    runSearch({ query: state.query });
-  } else {
-    updateUrl();
-  }
+  loadCatalog({ browse: state.browse, query: state.query });
 });
 
 els.region.addEventListener('change', () => {
   state.country = els.region.value;
   persistPreferences();
-  if (state.query) {
-    state.offers = [];
-    runSearch({ query: state.query });
-  } else {
-    updateUrl();
-  }
+  loadCatalog({ browse: state.browse, query: state.query });
 });
 
 els.loadMore.addEventListener('click', () => {
   if (!state.loading && state.hasMore) {
-    runSearch({ query: state.query, page: state.page + 1, append: true });
+    loadCatalog({
+      query: state.query,
+      page: state.page + 1,
+      append: true,
+      browse: state.browse,
+    });
   }
 });
 
@@ -653,7 +665,7 @@ els.suggestions.addEventListener('click', (event) => {
   els.input.value = q;
   els.clear.hidden = false;
   clearTimeout(inputTimer);
-  runSearch({ query: q });
+  loadCatalog({ query: q });
 });
 
 els.dialogClose.addEventListener('click', closeDialog);
@@ -664,6 +676,19 @@ els.dialog.addEventListener('close', () => {
   document.body.classList.remove('dialog-open');
   dialogController?.abort();
   dialogController = null;
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (els.dialog.open) return;
+  const active = document.activeElement;
+  const typing =
+    active &&
+    (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable);
+  if (typing) return;
+  event.preventDefault();
+  els.input.focus();
+  els.input.select();
 });
 
 function init() {
@@ -683,16 +708,18 @@ function init() {
   }
   els.region.value = state.country;
 
-  state.cloudOnly = params.get('cloud') === '1' || savedCloud === '1';
+  const cloudParam = params.get('cloud');
+  state.cloudOnly =
+    cloudParam === '1' ? true : cloudParam === '0' ? false : savedCloud === null ? true : savedCloud === '1';
   els.cloudOnly.checked = state.cloudOnly;
 
   const query = (params.get('q') || '').trim();
   if (query.length >= 2) {
     els.input.value = query;
     els.clear.hidden = false;
-    runSearch({ query });
+    loadCatalog({ query });
   } else {
-    initialMessage();
+    loadCatalog({ browse: true });
   }
 }
 

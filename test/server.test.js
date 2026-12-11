@@ -28,6 +28,16 @@ async function withServer(run) {
         hasMore: false,
       };
     },
+    async browseGames(params) {
+      calls.push({ ...params, browse: true });
+      return {
+        offers: [GAME],
+        total: 1,
+        page: params.page ?? 1,
+        limit: 24,
+        hasMore: false,
+      };
+    },
     async getGame(id) {
       calls.push({ id });
       return GAME;
@@ -58,6 +68,20 @@ test('GET /api/search proxies and shapes results', async () => {
     assert.equal(data.cloudSaveTag, '21894');
     assert.equal(data.query, 'Alan Wake 2');
     assert.equal(calls[0].country, 'GB');
+    assert.equal(calls[0].cloudOnly, true);
+  });
+});
+
+test('GET /api/search?browse=1 returns recent catalog results', async () => {
+  await withServer(async ({ base, calls }) => {
+    const response = await fetch(`${base}/api/search?browse=1&cloudOnly=1`);
+    assert.equal(response.status, 200);
+
+    const data = await response.json();
+    assert.equal(data.browse, true);
+    assert.equal(data.query, '');
+    assert.equal(data.offers.length, 1);
+    assert.equal(calls[0].browse, true);
     assert.equal(calls[0].cloudOnly, true);
   });
 });
@@ -108,6 +132,10 @@ test('routes keep working under a proxy prefix', async () => {
     const css = await fetch(`${base}/proxy/3000/styles.css`);
     assert.equal(css.status, 200);
     assert.match(css.headers.get('content-type'), /text\/css/);
+
+    const font = await fetch(`${base}/proxy/3000/fonts/dm-sans.woff2`);
+    assert.equal(font.status, 200);
+    assert.match(font.headers.get('content-type'), /font\/woff2/);
 
     const search = await fetch(`${base}/proxy/3000/api/search?q=Alan`);
     assert.equal(search.status, 200);

@@ -87,6 +87,23 @@ test('Vercel search function returns the API payload', async () => {
   });
 });
 
+test('Vercel search function supports browse mode', async () => {
+  await withMockFetch(async () => {
+    const { default: handler } = await import('../api/search.js?vercel-browse=1');
+    const res = makeRes();
+    await handler(
+      { method: 'GET', url: '/api/search?browse=1&cloudOnly=1', headers: {}, query: {} },
+      res,
+    );
+
+    assert.equal(res.statusCode, 200);
+    const data = JSON.parse(res.body);
+    assert.equal(data.browse, true);
+    assert.equal(data.query, '');
+    assert.equal(data.offers.length, 1);
+  });
+});
+
 test('Vercel game function reads the dynamic id', async () => {
   await withMockFetch(async () => {
     const { default: handler } = await import('../api/games/[id].js?vercel-game=1');

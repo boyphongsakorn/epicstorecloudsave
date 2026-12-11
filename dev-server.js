@@ -19,6 +19,7 @@ const CONTENT_TYPES = {
   '.jpeg': 'image/jpeg',
   '.ico': 'image/x-icon',
   '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
 };
 
 const KNOWN_STATIC = new Set(['/styles.css', '/app.js', '/favicon.svg']);
@@ -28,6 +29,7 @@ function isAppPath(pathname) {
     pathname === '/' ||
     pathname === '/api' ||
     pathname.startsWith('/api/') ||
+    pathname.startsWith('/fonts/') ||
     KNOWN_STATIC.has(pathname)
   );
 }

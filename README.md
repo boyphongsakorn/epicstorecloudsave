@@ -2,7 +2,7 @@
 
 Search the Epic Games Store catalog and see whether a game advertises **Cloud Saves**.
 
-![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-3c873a) ![No dependencies](https://img.shields.io/badge/dependencies-0-8b6cff)
+![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-3c873a) ![No dependencies](https://img.shields.io/badge/dependencies-0-2563eb)
 
 ## Run it
 
@@ -26,10 +26,15 @@ npm run dev
 
 ## What it shows
 
-- Game title, cover, developer/publisher, price, and store tags.
-- A clear **Cloud saves / No cloud saves / Unknown** badge.
-- A cloud-saves-only filter and region selector for pricing.
+A one-screen catalog console: search and filters stay fixed, the result list scrolls
+inside its own panel, and the page itself never scrolls.
+
+- Opens on a live **recently updated** catalog, filtered to cloud-save games by default.
+- Dense result rows with cover, title, studio, tags, price, and a clear
+  **Cloud saves / No cloud saves / Unknown** badge.
+- Cloud-saves-only filter and region selector for pricing.
 - A detail dialog with description, features, release date, and a link to the Epic Store page.
+- `/` focuses search; clearing it returns to the browse view.
 
 ## How cloud save support is detected
 
@@ -69,6 +74,7 @@ Successful API responses use `s-maxage=300` so Vercel's CDN can cache them for f
 The official `store.epicgames.com/graphql` endpoint is protected by Cloudflare challenges for server-side requests. This app uses the public [EGData](https://egdata.app) catalog API instead:
 
 - `GET /search/v2/search?title=…&offerType=BASE_GAME&country=…`
+- `GET /search/v2/search?tags=21894&sortBy=lastModifiedDate&sortDir=desc` for the browse view
 - `GET /offers/:id`
 - `GET /offers/:id/features`
 
@@ -79,6 +85,7 @@ Anonymous EGData search is limited (roughly 28 requests/minute). The server cach
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/search?q=hades&page=1&country=US&cloudOnly=1` | Search base games, optionally cloud-save only. |
+| `GET /api/search?browse=1&cloudOnly=1&page=1` | Recently updated catalog with no query (initial view). |
 | `GET /api/games/:id` | Full details plus tags and Epic features for one offer. |
 | `GET /api/health` | Health check and the cloud-save tag id. |
 
@@ -108,8 +115,9 @@ src/api.js         shared API router (also used by Vercel Functions)
 src/epic.js        EGData client, normalization, cloud-save detection, cache
 api/               Vercel Functions: /api/search, /api/games/:id, /api/health
 public/index.html  UI shell
-public/app.js      search, filtering, rendering, detail dialog
-public/styles.css  responsive dark theme
+public/app.js      browse/search, filters, row rendering, detail dialog
+public/styles.css  one-screen console layout and theme
+public/fonts/      self-hosted Space Grotesk + DM Sans woff2 files
 test/              node:test suites using mocked fetch
 ```
 
