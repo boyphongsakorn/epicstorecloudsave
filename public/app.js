@@ -847,11 +847,10 @@ function renderDialog(game) {
   pageLink.href = gamePageUrl(game);
   actions.append(pageLink);
 
-  content.append(actions);
-
-  const steamSlot = make('div', 'steam-slot');
+  const steamSlot = make('span', 'steam-slot');
   steamSlot.hidden = true;
-  content.append(steamSlot);
+  actions.append(steamSlot);
+  content.append(actions);
 
   const sourceNote =
     game.cloudSaveSource === 'features'
@@ -889,20 +888,19 @@ async function loadSteamOffer(game, slot) {
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
 
+  link.title = 'Steam better as this, buy on Steam';
+  link.setAttribute('aria-label', `Buy ${game.title} on Steam. Steam Cloud saves supported.`);
+
   const logo = make('img');
   logo.src = steamLogoUrl;
   logo.alt = '';
-  logo.width = 22;
-  logo.height = 22;
+  logo.width = 18;
+  logo.height = 18;
 
   const copy = make('span', 'steam-copy');
-  copy.append(make('strong', '', 'Steam better as this, buy on Steam'));
-  copy.append(make('small', '', 'Steam Cloud saves supported'));
+  copy.append(make('strong', '', 'Buy on Steam'));
 
-  const external = make('span', 'steam-external');
-  external.innerHTML = ICONS.external;
-
-  link.append(logo, copy, external);
+  link.append(logo, copy);
   slot.replaceChildren(link);
   slot.hidden = false;
 }
