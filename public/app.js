@@ -97,6 +97,22 @@ function createCloudBadge(cloudSave) {
   return badge;
 }
 
+function createSteamCloudBadge() {
+  const badge = make('span', 'cloud-badge yes steam-dialog-badge');
+  const logo = make('img');
+  logo.src = steamLogoUrl;
+  logo.alt = '';
+  logo.width = 14;
+  logo.height = 14;
+  badge.append(
+    logo,
+    make('span', 'badge-long', 'Cloud saves on Steam'),
+    make('span', 'badge-short', 'Steam Cloud'),
+  );
+  badge.title = 'Cloud saves on Steam';
+  return badge;
+}
+
 function formatCurrency(value, currency) {
   try {
     return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(value);
@@ -781,7 +797,8 @@ function renderDialog(game) {
   layout.append(media);
 
   const content = make('div', 'dialog-content');
-  content.append(createCloudBadge(game.cloudSave));
+  const cloudBadge = createCloudBadge(game.cloudSave);
+  content.append(cloudBadge);
   const dialogTitle = make('h2', 'dialog-title', game.title);
   dialogTitle.id = 'dialog-title';
   content.append(dialogTitle);
@@ -866,12 +883,12 @@ function renderDialog(game) {
 
   layout.append(content);
   els.dialogBody.replaceChildren(layout);
-  loadSteamOffer(game, steamSlot);
+  loadSteamOffer(game, steamSlot, cloudBadge);
 }
 
 let steamRequestToken = 0;
 
-async function loadSteamOffer(game, slot) {
+async function loadSteamOffer(game, slot, cloudBadge) {
   const token = ++steamRequestToken;
   const steam = await getSteamInfo(game);
   if (
@@ -881,6 +898,10 @@ async function loadSteamOffer(game, slot) {
     steam.cloudSave !== true
   ) {
     return;
+  }
+
+  if (game.cloudSave !== true && cloudBadge?.isConnected) {
+    cloudBadge.replaceWith(createSteamCloudBadge());
   }
 
   const link = make('a', 'steam-link');

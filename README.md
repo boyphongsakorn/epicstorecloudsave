@@ -42,8 +42,9 @@ inside its own panel, and the page itself never scrolls.
 - A detail dialog with description, features, release date, and a link to the Epic Store page.
 - When a game has no Epic cloud save but supports **Steam Cloud**, its result row shows a green
   **“Cloud saves on Steam”** indicator linking to Steam (replacing the “No cloud saves” badge).
-  The detail dialog shows the full “Steam better as this, buy on Steam” CTA. Rows are enriched
-  lazily with limited concurrency, so normal cloud-filtered searches stay fast.
+  The detail dialog also swaps its badge to “Cloud saves on Steam” and shows the Steam CTA inline
+  with the Epic and game-page actions. Rows are enriched lazily with limited concurrency, so
+  normal cloud-filtered searches stay fast.
 - `/` focuses search; clearing it returns to the browse view.
 - Cover art is resized on Epic’s CDN and cached through `https://img.gs/fhcphvsghs/quality=low/`
   (`160×200` list thumbnails, `600×750` dialog art).

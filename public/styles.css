@@ -969,6 +969,11 @@ a {
   height: 14px;
 }
 
+.cloud-badge.steam-dialog-badge img {
+  width: 14px;
+  height: 14px;
+}
+
 .badge-short {
   display: none;
 }
