@@ -34,6 +34,7 @@ const KNOWN_STATIC = new Set([
   '/steam.svg',
   '/game.css',
   '/game.js',
+  '/googlee8dd1e58f2110d9d.html',
 ]);
 
 function isAppPath(pathname) {

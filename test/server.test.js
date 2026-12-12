@@ -246,6 +246,21 @@ test('X-Forwarded-Prefix is honored when the prefix is forwarded', async () => {
   });
 });
 
+test('Google site verification file is served at the root and via proxy', async () => {
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/googlee8dd1e58f2110d9d.html`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/html/);
+    assert.equal(
+      (await response.text()).trim(),
+      'google-site-verification: googlee8dd1e58f2110d9d.html',
+    );
+
+    const proxied = await fetch(`${base}/proxy/3000/googlee8dd1e58f2110d9d.html`);
+    assert.equal(proxied.status, 200);
+  });
+});
+
 test('static path traversal is rejected', async () => {
   await withServer(async ({ base }) => {
     const response = await fetch(`${base}/%2e%2e/package.json`);
