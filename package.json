@@ -11,6 +11,6 @@
     "start": "node dev-server.js",
     "dev": "node --watch dev-server.js",
     "test": "node --test",
-    "check": "node --check dev-server.js && node --check src/api.js && node --check src/epic.js && node --check src/steam.js && node --check public/app.js"
+    "check": "node --check dev-server.js && node --check src/api.js && node --check src/epic.js && node --check src/steam.js && node --check src/game-page.js && node --check public/app.js && node --check public/game.js"
   }
 }

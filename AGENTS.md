@@ -11,7 +11,8 @@
 
 - `dev-server.js` — local zero-dependency HTTP server; exports `createServer({ epic, steam, publicDir })` for tests; serves `public/` and `/api/*`.
 - `src/api.js` — shared API router used by both `dev-server.js` and the Vercel Functions in `api/`. Put route logic here, not in each entrypoint.
-- `api/` — Vercel Functions (`search.js`, `suggest.js`, `steam.js`, `health.js`, `games/[id].js`). Vercel serves `public/**` statically.
+- `api/` — Vercel Functions (`search.js`, `suggest.js`, `steam.js`, `health.js`, `games/[id].js`, `game/[id].js`, `sitemap.js`, `robots.js`). Vercel serves `public/**` statically.
+- `src/game-page.js` — server-rendered `/game/:id` pages (SEO metadata, Open Graph, JSON-LD, share) plus sitemap/robots. `vercel.json` rewrites the clean URLs.
 - `src/epic.js` — EGData client, response normalization, cloud-save detection, in-memory LRU/TTL cache.
 - `src/steam.js` — Steam Store search + appdetails Cloud check (`category id 23`), title matching, 1-hour cache.
 - `public/` — vanilla HTML/CSS/ES modules; no client framework or build. Browser calls only same-origin `/api/*`.
@@ -46,6 +47,7 @@
 - ESM (`"type": "module"`), Node built-ins only, `node:test` + `node:assert/strict`.
 - Keep dynamic catalog text out of `innerHTML`; use `textContent`/`createElement`. `htmlToText` uses `DOMParser` for Epic's HTML descriptions.
 - Static serving must keep the path-traversal guard in `serveStatic`; tests pass a `publicDir`.
+- SEO pages: keep `/game/:id` server-rendered, canonical/OG/JSON-LD intact, all catalog text HTML-escaped, and the sitemap/robots rewrites working. Result titles link to game pages; don’t turn those into button-only interactions. Game-page Steam lookups are capped at 3s so the page still renders if Steam is slow.
 - Validate offer ids (`32` hex chars) and search length (2–100) before upstream calls.
 - Subpath deployments: never add root-absolute browser URLs (`/api/...`, `/styles.css`, `/?q=`). `public/app.js` derives `APP_BASE` from `import.meta.url` and uses it for fetches/history; HTML assets stay relative. `dev-server.js#resolveRoutePath` strips `X-Forwarded-Prefix` or a forwarded `/proxy/<port>/` prefix.
 - Vercel: keep the root entry named `dev-server.js`, not `server.js` — Vercel auto-detects `server.js` as a Node backend and would conflict with `api/` + `public/`. The Vercel deploy needs no build step.

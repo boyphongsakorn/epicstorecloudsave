@@ -223,6 +223,12 @@ export function normalizeOffer(raw, { locale = 'en-US' } = {}) {
     'DieselStoreFrontWide',
     'featuredMedia',
   ]);
+  const wideImage = firstImage(raw.keyImages, [
+    'OfferImageWide',
+    'DieselStoreFrontWide',
+    'featuredMedia',
+    'OfferImageTall',
+  ]);
 
   return {
     id: String(raw.id ?? ''),
@@ -234,9 +240,10 @@ export function normalizeOffer(raw, { locale = 'en-US' } = {}) {
     releaseDate: raw.releaseDate || raw.pcReleaseDate || null,
     price: normalizePrice(raw.price),
     image: cachedImage(image),
-    // Small list thumbnails and a 2x dialog image keep the console fast.
+    // Small list thumbnails, a 2x dialog image, and a wide social card.
     thumbnail: cachedImage(sizedImage(image, 160, 200)),
     imageLarge: cachedImage(sizedImage(image, 600, 750)),
+    imageWide: cachedImage(sizedImage(wideImage, 1200, 630)),
     tags,
     cloudSave,
     cloudSaveSource: cloudSave === null ? null : 'tag',

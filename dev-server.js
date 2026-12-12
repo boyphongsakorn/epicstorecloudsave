@@ -4,6 +4,11 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createEpicClient } from './src/epic.js';
 import { createApiRouter, sendError, sendJson } from './src/api.js';
+import {
+  createGamePageHandler,
+  createRobotsHandler,
+  createSitemapHandler,
+} from './src/game-page.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -22,7 +27,14 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2',
 };
 
-const KNOWN_STATIC = new Set(['/styles.css', '/app.js', '/favicon.svg', '/steam.svg']);
+const KNOWN_STATIC = new Set([
+  '/styles.css',
+  '/app.js',
+  '/favicon.svg',
+  '/steam.svg',
+  '/game.css',
+  '/game.js',
+]);
 
 function isAppPath(pathname) {
   return (
@@ -30,6 +42,9 @@ function isAppPath(pathname) {
     pathname === '/api' ||
     pathname.startsWith('/api/') ||
     pathname.startsWith('/fonts/') ||
+    pathname === '/sitemap.xml' ||
+    pathname === '/robots.txt' ||
+    pathname.startsWith('/game/') ||
     KNOWN_STATIC.has(pathname)
   );
 }
@@ -112,6 +127,9 @@ async function serveStatic(req, res, pathname, publicDir = PUBLIC_DIR) {
 
 export function createServer({ epic = createEpicClient(), steam, publicDir = PUBLIC_DIR } = {}) {
   const api = createApiRouter({ epic, steam });
+  const gamePage = createGamePageHandler({ epic, steam });
+  const sitemap = createSitemapHandler({ epic });
+  const robots = createRobotsHandler();
 
   return http.createServer(async (req, res) => {
     try {
@@ -124,6 +142,22 @@ export function createServer({ epic = createEpicClient(), steam, publicDir = PUB
       }
 
       if (req.method === 'GET' || req.method === 'HEAD') {
+        if (pathname === '/sitemap.xml') {
+          await sitemap(req, res);
+          return;
+        }
+
+        if (pathname === '/robots.txt') {
+          await robots(req, res);
+          return;
+        }
+
+        const gameMatch = pathname.match(/^\/game\/([^/]+)\/?$/);
+        if (gameMatch) {
+          await gamePage(req, res, decodeURIComponent(gameMatch[1]));
+          return;
+        }
+
         await serveStatic(req, res, pathname, publicDir);
         return;
       }

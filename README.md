@@ -37,6 +37,8 @@ inside its own panel, and the page itself never scrolls.
   (with a “showing fuzzy matches” note). Steam-only suggestions are always labelled green
   “Cloud saves on Steam”; with **Cloud only** active, games with no cloud saves on either service
   are also filtered out.
+- A server-rendered, shareable game page at `/game/<offer-id>` with Open Graph,
+  Twitter cards, canonical URL, JSON-LD, and a share button. Game titles in results link to it.
 - A detail dialog with description, features, release date, and a link to the Epic Store page.
 - When a game has no Epic cloud save but supports **Steam Cloud**, its result row shows a green
   **“Cloud saves on Steam”** indicator linking to Steam (replacing the “No cloud saves” badge).
@@ -45,6 +47,21 @@ inside its own panel, and the page itself never scrolls.
 - `/` focuses search; clearing it returns to the browse view.
 - Cover art is resized on Epic’s CDN and cached through `https://img.gs/fhcphvsghs/quality=low/`
   (`160×200` list thumbnails, `600×750` dialog art).
+
+## Game pages & SEO
+
+Each game has a crawlable page at `/game/<offer-id>` with:
+
+- `<title>`, meta description, canonical URL, robots directives
+- Open Graph and Twitter image/title/description
+- JSON-LD `VideoGame`, `FAQPage`, and `BreadcrumbList`
+- Server-rendered game details, cloud status, price, tags, and store links
+- A native-share / copy-link button
+
+`/sitemap.xml` lists the home page plus recent cloud-save game pages, and
+`/robots.txt` points crawlers at the sitemap. On Vercel, `vercel.json` rewrites
+`/game/:id`, `/sitemap.xml`, and `/robots.txt` to serverless functions so the
+public URLs stay clean.
 
 ## How cloud save support is detected
 
@@ -57,7 +74,9 @@ A missing tag means the feature is **not advertised on the store page**. A game 
 The project is Vercel-ready with no build step:
 
 - `public/**` is served as static output.
-- `api/search.js`, `api/suggest.js`, `api/steam.js`, `api/health.js`, and `api/games/[id].js` become Vercel Functions.
+- `api/search.js`, `api/suggest.js`, `api/steam.js`, `api/health.js`, `api/games/[id].js`,
+  `api/game/[id].js`, `api/sitemap.js`, and `api/robots.js` become Vercel Functions.
+- `vercel.json` rewrites the clean `/game/:id`, `/sitemap.xml`, and `/robots.txt` URLs to those functions.
 - `src/api.js` is the shared router, so local and Vercel behavior stay identical.
 - The local server is named `dev-server.js` on purpose; Vercel auto-detects a root `server.js` as a Node backend and would conflict with the `api/` + `public/` setup.
 
@@ -103,6 +122,9 @@ Anonymous EGData search is limited (roughly 28 requests/minute). The server cach
 | `GET /api/steam?title=Hades&country=US` | Steam match plus Steam Cloud status for the detail button. |
 | `GET /api/games/:id` | Full details plus tags and Epic features for one offer. |
 | `GET /api/health` | Health check and the cloud-save tag id. |
+| `GET /game/:id` | Server-rendered, shareable game page with SEO metadata. |
+| `GET /sitemap.xml` | Home + recent cloud-save game pages. |
+| `GET /robots.txt` | Crawl rules and sitemap location. |
 
 Errors use `{ "error": { "code": "…", "message": "…" } }` with appropriate HTTP status codes.
 
@@ -129,10 +151,13 @@ dev-server.js      local HTTP server, static files, and /api routes
 src/api.js         shared API router (also used by Vercel Functions)
 src/epic.js        EGData client, normalization, cloud-save detection, cache
 src/steam.js       Steam Store match, Steam Cloud category check, cache
-api/               Vercel Functions: /api/search, /api/suggest, /api/steam, /api/games/:id, /api/health
+src/game-page.js   SSR game page, sitemap, robots, SEO/JSON-LD
+api/               Vercel Functions: search, suggest, steam, games, game page, sitemap, robots, health
 public/index.html  UI shell
 public/app.js      browse/search, filters, row rendering, detail dialog
 public/styles.css  one-screen console layout and theme
+public/game.css    standalone game page theme
+public/game.js     share-link handling
 public/fonts/      self-hosted Space Grotesk + DM Sans woff2 files
 test/              node:test suites using mocked fetch
 ```

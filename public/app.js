@@ -5,6 +5,7 @@ const CLOUD_TAG_ID = '21894';
 const APP_BASE = new URL('./', import.meta.url);
 const apiUrl = (path) => new URL(path, APP_BASE);
 const steamLogoUrl = new URL('steam.svg', APP_BASE).href;
+const gamePageUrl = (game) => new URL(`game/${encodeURIComponent(game.id)}`, APP_BASE).href;
 
 const ICONS = {
   cloud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7Z"/><path d="m9.5 14 2 2 3.5-4"/></svg>`,
@@ -276,7 +277,11 @@ function createRow(game, index = 0) {
 
   const main = make('div', 'row-main');
   const nameLine = make('div', 'row-name-line');
-  nameLine.append(make('h3', 'row-title', game.title));
+  const title = make('h3', 'row-title');
+  const titleLink = make('a', 'row-title-link', game.title);
+  titleLink.href = gamePageUrl(game);
+  title.append(titleLink);
+  nameLine.append(title);
   const offerKind = humanizeOfferType(game.offerType);
   if (offerKind) nameLine.append(make('span', 'row-kind', offerKind));
   main.append(nameLine);
@@ -837,6 +842,11 @@ function renderDialog(game) {
   link.rel = 'noopener noreferrer';
   link.innerHTML = `${ICONS.external}<span>View on Epic Games Store</span>`;
   actions.append(link);
+
+  const pageLink = make('a', 'page-link', 'Open game page');
+  pageLink.href = gamePageUrl(game);
+  actions.append(pageLink);
+
   content.append(actions);
 
   const steamSlot = make('div', 'steam-slot');

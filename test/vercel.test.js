@@ -149,6 +149,27 @@ test('Vercel steam function returns Steam Cloud status', async () => {
   });
 });
 
+test('Vercel game page renders HTML with SEO metadata', async () => {
+  await withMockFetch(async () => {
+    const { default: handler } = await import('../api/game/[id].js?vercel-page=1');
+    const res = makeRes();
+    await handler(
+      {
+        method: 'GET',
+        url: `/game/${GAME_ID}`,
+        headers: { host: 'example.test', 'x-forwarded-proto': 'https' },
+        query: { id: GAME_ID },
+      },
+      res,
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.match(res.headers['content-type'], /text\/html/);
+    assert.match(res.body, /"@type":"VideoGame"/);
+    assert.match(res.body, /https:\/\/example\.test\/game\//);
+  });
+});
+
 test('Vercel game function reads the dynamic id', async () => {
   await withMockFetch(async () => {
     const { default: handler } = await import('../api/games/[id].js?vercel-game=1');

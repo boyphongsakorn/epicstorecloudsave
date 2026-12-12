@@ -130,6 +130,49 @@ test('GET /api/steam returns Steam Cloud status', async () => {
   });
 });
 
+test('GET /game/:id renders a crawlable SEO page', async () => {
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/game/${GAME.id}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/html/);
+
+    const html = await response.text();
+    assert.match(html, /<title>Alan Wake 2 cloud saves/);
+    assert.match(html, /rel="canonical" href="http:\/\/127\.0\.0\.1:\d+\/game\//);
+    assert.match(html, /"@type":"VideoGame"/);
+    assert.match(html, /"@type":"FAQPage"/);
+    assert.match(html, /Steam Cloud/);
+    assert.match(html, /Steam better as this/);
+    assert.match(html, /game\.css/);
+  });
+});
+
+test('GET /game/:id returns an HTML 404 for invalid ids', async () => {
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/game/not-a-real-id`);
+    assert.equal(response.status, 404);
+    const html = await response.text();
+    assert.match(html, /noindex/);
+    assert.match(html, /Game not found/);
+  });
+});
+
+test('GET /sitemap.xml and /robots.txt expose crawlable pages', async () => {
+  await withServer(async ({ base }) => {
+    const sitemap = await fetch(`${base}/sitemap.xml`);
+    assert.equal(sitemap.status, 200);
+    assert.match(sitemap.headers.get('content-type'), /application\/xml/);
+    const xml = await sitemap.text();
+    assert.match(xml, /<urlset/);
+    assert.match(xml, new RegExp(`/game/${GAME.id}`));
+
+    const robots = await fetch(`${base}/robots.txt`);
+    assert.equal(robots.status, 200);
+    const body = await robots.text();
+    assert.match(body, /Sitemap: http:\/\/127\.0\.0\.1:\d+\/sitemap\.xml/);
+  });
+});
+
 test('GET /api/games/:id returns the detail payload', async () => {
   await withServer(async ({ base }) => {
     const response = await fetch(`${base}/api/games/${GAME.id}`);
